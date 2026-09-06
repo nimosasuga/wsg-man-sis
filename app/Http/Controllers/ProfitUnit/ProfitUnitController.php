@@ -915,7 +915,7 @@ class ProfitUnitController extends Controller
             $query->where('bulan', $bulan);
         }
         if ($tahun !== 'ALL') {
-            $query->where('tahun', $tahun);
+            LegacyDate::whereYear($query, 'tanggal', $tahun);
         }
         if ($kategori !== 'ALL') {
             $query->where('kode_pesanan', $kategori);
@@ -944,7 +944,7 @@ class ProfitUnitController extends Controller
             $deliveryQuery->where('m.bulan', $bulan);
         }
         if ($tahun !== 'ALL') {
-            $deliveryQuery->where('m.tahun', $tahun);
+            LegacyDate::whereYear($deliveryQuery, 'm.tanggal', $tahun);
         }
         if ($kategori !== 'ALL') {
             $deliveryQuery->where('d.kode_pesanan', $kategori);
@@ -1119,7 +1119,7 @@ class ProfitUnitController extends Controller
         ];
         $applyLclOptionFilters = function ($optionQuery, array $activeFilters) use ($lclOptionFilters) {
             if (in_array('TAHUN', $activeFilters, true) && $lclOptionFilters['TAHUN'] !== 'ALL') {
-                $optionQuery->where('m.tahun', $lclOptionFilters['TAHUN']);
+                LegacyDate::whereYear($optionQuery, 'm.tanggal', $lclOptionFilters['TAHUN']);
             }
 
             if (in_array('BULAN', $activeFilters, true) && $lclOptionFilters['BULAN'] !== 'ALL') {
@@ -1183,12 +1183,24 @@ class ProfitUnitController extends Controller
             ->map(fn ($value) => (string) $value)
             ->values()
             ->all();
+        $lclYearExpression = 'YEAR('.LegacyDate::sql('m.tanggal').')';
+        $lclYears = DB::table('db_chargo_data_paket_masuk as m')
+            ->whereNotNull('m.tanggal')
+            ->whereRaw("TRIM(m.tanggal) != ''")
+            ->selectRaw("{$lclYearExpression} as tahun")
+            ->groupByRaw($lclYearExpression)
+            ->orderByDesc('tahun')
+            ->pluck('tahun')
+            ->filter()
+            ->map(fn ($value) => (string) $value)
+            ->values()
+            ->all();
         $lclFilterOptions = array_merge(
             ['SALES' => ['ALL']],
             $lclOptionValues('AREA', 'm.kota_tujuan', ['TAHUN', 'BULAN']),
             $lclOptionValues('WEEK', 'm.week', ['TAHUN', 'BULAN'], 'CAST(m.week AS UNSIGNED), m.week'),
             $lclOptionValues('BULAN', 'm.bulan', ['TAHUN']),
-            $lclOptionValues('TAHUN', 'm.tahun', [], 'm.tahun desc'),
+            ['TAHUN' => array_values(array_unique(array_merge(['ALL'], $lclYears)))],
             ['DEPARTURE' => array_values(array_unique(array_merge(['ALL'], $departureOptions)))]
         );
 
