@@ -1,23 +1,40 @@
 import React from "react";
 import { Head, Link, router } from "@inertiajs/react";
-import { ArrowLeft, CircleDollarSign, Route, Truck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clock3, Route, Truck } from "lucide-react";
 import AdminLayout from "../../../Layouts/AdminLayout";
-import { CalendarWidget } from "./Index";
+import { DatePicker } from "./Index";
 
 const formatNumber = (value) => Number(value || 0).toLocaleString("id-ID");
-const formatRp = (value) => `Rp${Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
 
-function StatCard({ title, value, helper, icon: Icon }) {
+function StatCard({ title, value, helper, icon: Icon, tone = "blue" }) {
+    const tones = {
+        blue: "bg-blue-50 text-blue-700 ring-blue-100",
+        rose: "bg-rose-50 text-rose-700 ring-rose-100",
+        slate: "bg-slate-100 text-slate-700 ring-slate-200",
+    };
+
     return (
-        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="min-w-0 rounded-3xl bg-white p-5 shadow-[0_18px_45px_rgba(15,23,42,0.07)] ring-1 ring-slate-100">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <p className="text-[11px] font-black uppercase tracking-wider text-slate-400">{title}</p>
-                    <p className="mt-2 max-w-full overflow-x-auto whitespace-nowrap text-xl font-black text-slate-950 tabular-nums sm:text-2xl">{value}</p>
+                    <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">{title}</p>
+                    <p className="mt-3 text-3xl font-black tracking-tight text-slate-950 tabular-nums">{value}</p>
                 </div>
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-cyan-50 text-cyan-600"><Icon size={19} /></div>
+                <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ring-1 ${tones[tone]}`}><Icon size={20} aria-hidden="true" /></div>
             </div>
-            <p className="mt-3 text-xs font-semibold text-slate-500">{helper}</p>
+            <p className="mt-4 text-sm font-semibold leading-5 text-slate-500">{helper}</p>
+        </div>
+    );
+}
+
+function EmptyRows() {
+    return (
+        <div className="grid min-h-60 place-items-center p-8 text-center">
+            <div>
+                <Truck size={38} className="mx-auto text-slate-300" aria-hidden="true" />
+                <p className="mt-4 text-sm font-black text-slate-800">Tidak ada data operasional</p>
+                <p className="mt-1 text-xs font-semibold text-slate-500">Pilih tanggal lain atau cek unit standby.</p>
+            </div>
         </div>
     );
 }
@@ -35,29 +52,29 @@ export default function Table({ category, title, date, dateOptions = [], rows = 
         <AdminLayout>
             <Head title={`On The Road - ${title}`} />
 
-            <div className="space-y-5">
-                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-6 bg-slate-50/60 font-sans text-slate-950">
+                <section className="rounded-[2rem] bg-slate-950 p-5 text-white shadow-[0_24px_70px_rgba(15,23,42,0.22)] sm:p-6">
+                    <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                         <div className="flex min-w-0 items-center gap-3">
-                            <Link href={backHref || `/on-the-road?tanggal=${encodeURIComponent(date)}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-700 transition hover:bg-slate-50"><ArrowLeft size={19} /></Link>
+                            <Link href={backHref || `/on-the-road?tanggal=${encodeURIComponent(date)}`} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10 text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><ArrowLeft size={19} aria-hidden="true" /></Link>
                             <div className="min-w-0">
-                                <p className="text-[11px] font-black uppercase tracking-wide text-cyan-700">On The Road</p>
-                                <h1 className="truncate text-xl font-black uppercase text-slate-950">{title}</h1>
+                                <p className="text-[11px] font-black uppercase tracking-[0.18em] text-blue-200">On The Road</p>
+                                <h1 className="truncate text-2xl font-black uppercase tracking-tight text-white sm:text-3xl">{title}</h1>
                             </div>
                         </div>
-                        <CalendarWidget date={date} dateOptions={dateOptions} onChange={changeDate} />
+                        <DatePicker date={date} dateOptions={dateOptions} onChange={changeDate} />
                     </div>
                 </section>
 
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-4">
-                    <StatCard title="Unit" value={formatNumber(summary.count)} helper={isStandby ? "Unit standby" : "Unit berjalan"} icon={Truck} />
-                    <StatCard title="Tarif" value={formatRp(summary.tarif)} helper="Total tarif/tagihan" icon={CircleDollarSign} />
-                    <StatCard title="Biaya" value={formatRp(summary.biaya)} helper="Biaya operasional" icon={Route} />
-                    <StatCard title="Profit" value={formatRp(summary.profit)} helper="Tarif dikurangi biaya" icon={CircleDollarSign} />
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+                    <StatCard title="Unit" value={formatNumber(summary.count)} helper={isStandby ? "Unit standby" : "Unit berjalan"} icon={Truck} tone="blue" />
+                    <StatCard title="Kendala / Delay" value={formatNumber(summary.delayCount)} helper="Indikasi kendala dari keterangan" icon={AlertTriangle} tone="rose" />
+                    <StatCard title="Status" value={isStandby ? "Standby" : "Aktif"} helper="Kondisi operasional kategori" icon={Route} tone="slate" />
+                    <StatCard title="ETA" value={isStandby ? "-" : "18:00"} helper="Estimasi fallback operasional" icon={Clock3} tone="slate" />
                 </div>
 
-                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                    <div className="border-b border-slate-100 p-4">
+                <section className="overflow-hidden rounded-3xl bg-white shadow-[0_18px_45px_rgba(15,23,42,0.07)] ring-1 ring-slate-100">
+                    <div className="border-b border-slate-100 p-5">
                         <h2 className="text-sm font-black uppercase tracking-wide text-slate-950">Tabel {title}</h2>
                         <p className="mt-1 text-xs font-semibold text-slate-500">Row bisa diklik untuk membuka detail.</p>
                     </div>
@@ -67,7 +84,7 @@ export default function Table({ category, title, date, dateOptions = [], rows = 
                                 <tr>
                                     {(isStandby
                                         ? ["Nopol", "Tipe", "Area", "Driver", "Project", "Status STNK", "Status Pajak", "Status KIR"]
-                                        : ["Tanggal", "Project", "Nopol", "Tipe", "Area", "Driver", "Helper", "Rute", "Status", "Tarif", "Biaya", "Profit"]
+                                        : ["Tanggal", "Project", "Nopol", "Tipe", "Area", "Driver", "Helper", "Rute", "Status Saat Ini", "ETA", "Kendala"]
                                     ).map((head) => <th key={head} className="border-b border-slate-200 px-4 py-3 text-[11px] font-black uppercase tracking-wide text-slate-500">{head}</th>)}
                                 </tr>
                             </thead>
@@ -83,7 +100,7 @@ export default function Table({ category, title, date, dateOptions = [], rows = 
                                         }}
                                         role="button"
                                         tabIndex={0}
-                                        className="cursor-pointer hover:bg-cyan-50/40 focus:bg-cyan-50/60 focus:outline-none"
+                                        className="cursor-pointer hover:bg-blue-50/40 focus:bg-blue-50/60 focus:outline-none"
                                     >
                                         {isStandby ? (
                                             <>
@@ -106,14 +123,13 @@ export default function Table({ category, title, date, dateOptions = [], rows = 
                                                 <td className="px-4 py-3 text-xs font-semibold text-slate-600">{row.driver || "-"}</td>
                                                 <td className="px-4 py-3 text-xs font-semibold text-slate-600">{row.helper || "-"}</td>
                                                 <td className="px-4 py-3 text-xs font-semibold text-slate-600">{row.rute || "-"}</td>
-                                                <td className="px-4 py-3 text-xs font-semibold text-slate-600">{row.status || "-"}</td>
-                                                <td className="px-4 py-3 text-xs font-semibold text-slate-600">{formatRp(row.tagihan)}</td>
-                                                <td className="px-4 py-3 text-xs font-semibold text-slate-600">{formatRp(row.total_biaya_operasional)}</td>
-                                                <td className="px-4 py-3 text-xs font-black text-blue-600">{formatRp(row.profit_trip)}</td>
+                                                <td className="px-4 py-3 text-xs font-black text-blue-700">{row.status_label || "In Transit"}</td>
+                                                <td className="px-4 py-3 text-xs font-semibold text-slate-600">{row.eta || "-"}</td>
+                                                <td className="px-4 py-3 text-xs font-semibold text-rose-600">{row.issue || "-"}</td>
                                             </>
                                         )}
                                     </tr>
-                                )) : <tr><td colSpan={12} className="px-4 py-10 text-center text-sm font-semibold text-slate-500">Tidak ada data untuk tanggal ini.</td></tr>}
+                                )) : <tr><td colSpan={isStandby ? 8 : 11}><EmptyRows /></td></tr>}
                             </tbody>
                         </table>
                     </div>

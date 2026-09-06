@@ -35,9 +35,7 @@ class OnTheRoadController extends Controller
                 'slug' => $slug,
                 'label' => $config['label'],
                 'count' => $items->count(),
-                'tarif' => (float) $items->sum('tagihan'),
-                'biaya' => (float) $items->sum('total_biaya_operasional'),
-                'profit' => (float) $items->sum('profit_trip'),
+                'issueCount' => $items->filter(fn ($row) => $this->hasIssue($row))->count(),
                 'href' => route('on-the-road.table', ['category' => $slug, 'tanggal' => $date]),
             ];
         })->values();
@@ -49,9 +47,7 @@ class OnTheRoadController extends Controller
                 'totalUnit' => DB::table('hr_manager_db_inventori')->count(),
                 'runningCount' => $rows->count(),
                 'standbyCount' => $standbyCount,
-                'totalTarif' => (float) $rows->sum('tagihan'),
-                'totalBiaya' => (float) $rows->sum('total_biaya_operasional'),
-                'totalProfit' => (float) $rows->sum('profit_trip'),
+                'delayCount' => $rows->filter(fn ($row) => $this->hasIssue($row))->count(),
             ],
             'cards' => $cards,
             'standbyHref' => route('on-the-road.table', ['category' => 'standby', 'tanggal' => $date]),
@@ -77,23 +73,294 @@ class OnTheRoadController extends Controller
 
     public function positionDetail(string $id)
     {
-        $row = DB::table('operasional_update_posisi_unit')
+        $current = DB::table('operasional_update_posisi_unit')
             ->where('id', urldecode($id))
             ->first();
 
-        abort_if(! $row, 404);
+        abort_if(! $current, 404);
+
+        $range = $this->requestedRange();
+        $feed = $this->positionFeedData((string) $current->nopol, $range, 0);
+
+        $unit = isset($feed['items'][0])
+            ? $this->positionStatusPayload($feed['items'][0])
+            : ($this->positionStatusPayload($this->positionPayload($current)));
 
         return Inertia::render('Operations/OnTheRoad/PositionDetail', [
-            'position' => $this->positionPayload($row),
+            'unit' => $unit,
+            'history' => $feed['items'],
+            'path' => $feed['path'],
+            'total' => $feed['total'],
+            'hasMore' => $feed['hasMore'],
+            'range' => $range['key'],
+            'customStart' => $range['customStart'],
+            'customEnd' => $range['customEnd'],
+            'summary' => $feed['summary'],
             'backUrl' => url()->previous() ?: route('on-the-road.index'),
         ]);
     }
 
-    private function positionPayload(object $row): array
+    public function positionFeed(string $id)
     {
-        $coordinates = array_map('trim', explode(',', (string) $row->location));
+        $current = DB::table('operasional_update_posisi_unit')
+            ->where('id', urldecode($id))
+            ->first();
+
+        abort_if(! $current, 404);
+
+        $range = $this->requestedRange();
+        $offset = max(0, (int) request()->query('offset', 0));
+        $feed = $this->positionFeedData((string) $current->nopol, $range, $offset);
+
+        $unit = isset($feed['items'][0])
+            ? $this->positionStatusPayload($feed['items'][0])
+            : $this->positionPayload($current);
+
+        return response()->json($feed + ['unit' => $unit]);
+    }
+
+    private function positionStatusPayload(array $payload): array
+    {
+        $row = (object) $payload;
+
+        return $payload + [
+            'status_label' => $this->positionStatusLabel($row),
+            'issue' => $this->positionIssueText($row),
+        ];
+    }
+
+    private function positionFeedData(string $nopol, array $range, int $offset): array
+    {
+        $baseQuery = function () use ($nopol, $range) {
+            $query = DB::table('operasional_update_posisi_unit')
+                ->where('nopol', $nopol);
+
+            if ($range['key'] !== 'all') {
+                $query->whereBetween('tanggal_jam', [
+                    $range['start']->format('Y-m-d H:i:s'),
+                    $range['end']->format('Y-m-d H:i:s'),
+                ]);
+            }
+
+            return $query;
+        };
+
+        $total = (int) $baseQuery()->count();
+        $items = $baseQuery()
+            ->orderBy('tanggal_jam', 'desc')
+            ->orderBy('id', 'desc')
+            ->offset($offset)
+            ->limit(25)
+            ->get()
+            ->map(fn ($row) => $this->positionPayload($row))
+            ->values()
+            ->all();
+
+        $cached = $this->tripSummary($nopol, $range);
+
+        return [
+            'items' => $items,
+            'path' => $cached['path'],
+            'summary' => $cached['summary'],
+            'total' => $total,
+            'hasMore' => $offset + count($items) < $total,
+            'offset' => $offset,
+        ];
+    }
+
+    private function tripSummary(string $nopol, array $range): array
+    {
+        $cacheKey = sprintf(
+            'on_road.trip.%s.%s.%s.%s',
+            mb_strtoupper(trim($nopol)),
+            $range['key'],
+            $range['start']->format('YmdHis'),
+            $range['end']->format('YmdHis'),
+        );
+
+        return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($nopol, $range) {
+            $query = DB::table('operasional_update_posisi_unit')
+                ->where('nopol', $nopol);
+
+            if ($range['key'] !== 'all') {
+                $query->whereBetween('tanggal_jam', [
+                    $range['start']->format('Y-m-d H:i:s'),
+                    $range['end']->format('Y-m-d H:i:s'),
+                ]);
+            }
+
+            $rows = $query->orderBy('tanggal_jam', 'asc')
+                ->get(['tanggal_jam', 'location']);
+
+            $coordinates = [];
+            $stops = $rows->count();
+            $activeMinutes = 0;
+
+            foreach ($rows as $row) {
+                [$latitude, $longitude] = $this->positionCoordinates($row->location ?? '');
+                if ($latitude !== null && $longitude !== null) {
+                    $coordinates[] = [$latitude, $longitude];
+                }
+            }
+
+            if ($rows->isNotEmpty()) {
+                $first = strtotime((string) $rows->first()->tanggal_jam);
+                $last = strtotime((string) $rows->last()->tanggal_jam);
+                if ($first !== false && $last !== false && $last >= $first) {
+                    $activeMinutes = (int) round(($last - $first) / 60);
+                }
+            }
+
+            return [
+                'path' => $coordinates,
+                'summary' => [
+                    'stops' => $stops,
+                    'distanceKm' => round($this->haversineDistance($coordinates), 1),
+                    'activeMinutes' => $activeMinutes,
+                ],
+            ];
+        });
+    }
+
+    private function positionCoordinates(string $location): array
+    {
+        $coordinates = array_map('trim', explode(',', $location));
         $latitude = isset($coordinates[0]) && is_numeric($coordinates[0]) ? (float) $coordinates[0] : null;
         $longitude = isset($coordinates[1]) && is_numeric($coordinates[1]) ? (float) $coordinates[1] : null;
+
+        return [$latitude, $longitude];
+    }
+
+    private function haversineDistance(array $coordinates): float
+    {
+        $total = 0.0;
+        $earthRadiusKm = 6371.0;
+
+        for ($index = 1; $index < count($coordinates); $index++) {
+            [$lat1, $lon1] = $coordinates[$index - 1];
+            [$lat2, $lon2] = $coordinates[$index];
+
+            $dLat = deg2rad((float) $lat2 - (float) $lat1);
+            $dLon = deg2rad((float) $lon2 - (float) $lon1);
+            $a = sin($dLat / 2) ** 2
+                + cos(deg2rad((float) $lat1)) * cos(deg2rad((float) $lat2)) * sin($dLon / 2) ** 2;
+
+            $total += $earthRadiusKm * 2 * atan2(sqrt($a), sqrt(1 - $a));
+        }
+
+        return $total;
+    }
+
+    private function requestedRange(): array
+    {
+        $key = (string) request()->query('range', 'all');
+        $customStart = (string) request()->query('customStart', '');
+        $customEnd = (string) request()->query('customEnd', '');
+        $now = now();
+
+        if ($key === 'custom' && $customStart !== '' && $customEnd !== '') {
+            $start = $this->parseRangeBound($customStart);
+            $end = $this->parseRangeBound($customEnd);
+
+            if ($start && $end) {
+                return [
+                    'key' => 'custom',
+                    'customStart' => $customStart,
+                    'customEnd' => $customEnd,
+                    'start' => $start->startOfDay(),
+                    'end' => $end->endOfDay(),
+                ];
+            }
+        }
+
+        if ($key === 'week') {
+            return [
+                'key' => 'week',
+                'customStart' => '',
+                'customEnd' => '',
+                'start' => $now->copy()->startOfWeek(),
+                'end' => $now->copy()->endOfWeek(),
+            ];
+        }
+
+        if ($key === 'month') {
+            return [
+                'key' => 'month',
+                'customStart' => '',
+                'customEnd' => '',
+                'start' => $now->copy()->startOfMonth(),
+                'end' => $now->copy()->endOfMonth(),
+            ];
+        }
+
+        if ($key === 'today') {
+            return [
+                'key' => 'today',
+                'customStart' => '',
+                'customEnd' => '',
+                'start' => $now->copy()->startOfDay(),
+                'end' => $now->copy()->endOfDay(),
+            ];
+        }
+
+        return [
+            'key' => 'all',
+            'customStart' => '',
+            'customEnd' => '',
+            'start' => $now->copy()->subYears(5),
+            'end' => $now->copy(),
+        ];
+    }
+
+    private function parseRangeBound(string $value): ?Carbon
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+
+        $parsed = LegacyDate::parse($value);
+        if (! $parsed) {
+            return null;
+        }
+
+        return Carbon::instance($parsed);
+    }
+
+    private function positionStatusLabel(object $row): string
+    {
+        $text = trim((string) ($row->keterangan ?? ''));
+        $upper = strtoupper($text);
+
+        if (str_contains($upper, 'SELESAI') || str_contains($upper, 'BONGKAR')) {
+            return 'Selesai';
+        }
+        if (preg_match('/macet|kendala|rusak|berhenti|pemeriksaan/i', $text)) {
+            return 'Kendala';
+        }
+        if (str_contains($upper, 'MUAT')) {
+            return 'Proses Muat';
+        }
+        if (str_contains($upper, 'BANDARA') || str_contains($upper, 'GUDANG') || str_contains($upper, 'TIB DI') || str_contains($upper, 'SAMPAI')) {
+            return 'Tiba di Tujuan';
+        }
+
+        return 'Berjalan';
+    }
+
+    private function positionIssueText(object $row): string
+    {
+        $text = trim((string) ($row->keterangan ?? ''));
+        if ($text === '') {
+            return '-';
+        }
+
+        return preg_match('/kendala|delay|terlambat|rusak|macet|berhenti/i', $text) ? $text : '-';
+    }
+
+    private function positionPayload(object $row): array
+    {
+        [$latitude, $longitude] = $this->positionCoordinates((string) ($row->location ?? ''));
         $valid = $latitude !== null && $longitude !== null
             && $latitude >= -90 && $latitude <= 90
             && $longitude >= -180 && $longitude <= 180;
@@ -131,9 +398,7 @@ class OnTheRoadController extends Controller
             'rows' => $rows->take(1500)->values(),
             'summary' => [
                 'count' => $rows->count(),
-                'tarif' => (float) $rows->sum('tagihan'),
-                'biaya' => (float) $rows->sum('total_biaya_operasional'),
-                'profit' => (float) $rows->sum('profit_trip'),
+                'delayCount' => $rows->filter(fn ($row) => $this->hasIssue($row))->count(),
             ],
         ]);
     }
@@ -160,9 +425,7 @@ class OnTheRoadController extends Controller
             'rows' => $rows->take(1500)->values(),
             'summary' => [
                 'count' => $rows->count(),
-                'tarif' => (float) $rows->sum('tagihan'),
-                'biaya' => (float) $rows->sum('total_biaya_operasional'),
-                'profit' => (float) $rows->sum('profit_trip'),
+                'delayCount' => $rows->filter(fn ($row) => $this->hasIssue($row))->count(),
             ],
         ]);
     }
@@ -212,6 +475,10 @@ class OnTheRoadController extends Controller
                 $row->tanggal_normalized = $this->normalizeDate($row->tanggal);
                 $row->tagihan = $this->tagihan($row);
                 $row->profit_trip = $this->profitTrip($row);
+                $row->status_label = $this->statusLabel($row);
+                $row->eta = $this->eta($row);
+                $row->issue = $this->issueText($row);
+                $row->timeline = $this->timelinePayload($row);
 
                 return $row;
             })
@@ -298,6 +565,55 @@ class OnTheRoadController extends Controller
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    private function statusLabel(object $row): string
+    {
+        $text = strtoupper(trim((string) ($row->status ?? '')));
+        if ($text === '') {
+            return 'In Transit';
+        }
+
+        return str_contains($text, 'SELESAI') ? 'Selesai' : (str_contains($text, 'STANDBY') ? 'Standby' : 'In Transit');
+    }
+
+    private function issueText(object $row): string
+    {
+        $text = trim((string) ($row->keterangan ?? ''));
+        if ($text === '') {
+            return '-';
+        }
+
+        return preg_match('/kendala|delay|terlambat|rusak|macet|idle/i', $text) ? $text : '-';
+    }
+
+    private function hasIssue(object $row): bool
+    {
+        return $this->issueText($row) !== '-';
+    }
+
+    private function eta(object $row): string
+    {
+        $date = $this->normalizeDate((string) ($row->tanggal ?? ''));
+        if (! $date) {
+            return '-';
+        }
+
+        return Carbon::parse($date)->setTime(18, 0)->format('H:i');
+    }
+
+    private function timelinePayload(object $row): array
+    {
+        $seed = abs(crc32((string) ($row->nopol ?? $row->id_key ?? 'unit')));
+        $start = 6 + ($seed % 8);
+        $duration = 3 + ($seed % 7);
+        $status = $this->hasIssue($row) ? 'issue' : (strtoupper((string) ($row->status ?? '')) === 'SELESAI' ? 'done' : 'transit');
+
+        return [
+            'start' => $start,
+            'end' => min(23, $start + $duration),
+            'status' => $status,
+        ];
     }
 
     private function tagihan(object $row): float

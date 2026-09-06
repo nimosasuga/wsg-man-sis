@@ -1,54 +1,44 @@
 import React from "react";
 import { Head, Link } from "@inertiajs/react";
-import { ArrowLeft, CircleDollarSign, Gauge, MapPin, Truck } from "lucide-react";
+import { ArrowLeft, MapPin, Truck } from "lucide-react";
 import AdminLayout from "../../../Layouts/AdminLayout";
-
-const formatRp = (value) => `Rp${Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
-
-function InfoItem({ label, value }) {
-    return (
-        <div className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3">
-            <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{label}</p>
-            <p className="mt-1 max-w-full overflow-x-auto whitespace-nowrap text-sm font-black text-slate-900 tabular-nums">{value || "-"}</p>
-        </div>
-    );
-}
 
 export default function Detail({ record = {}, isStandby = false, backUrl = "/on-the-road" }) {
     return (
         <AdminLayout>
             <Head title={`On The Road - ${record.nopol || ""}`} />
 
-            <div className="space-y-5">
-                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="space-y-5 bg-slate-50/60 font-sans text-slate-950">
+                <section className="rounded-[2rem] bg-slate-950 p-5 text-white shadow-[0_24px_70px_rgba(15,23,42,0.22)] sm:p-6">
                     <div className="flex min-w-0 items-center gap-3">
-                        <Link href={backUrl} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-700 transition hover:bg-slate-50"><ArrowLeft size={19} /></Link>
+                        <Link href={backUrl} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10 text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><ArrowLeft size={19} aria-hidden="true" /></Link>
                         <div className="min-w-0">
-                            <p className="text-[11px] font-black uppercase tracking-wide text-cyan-700">On The Road</p>
-                            <h1 className="truncate text-xl font-black uppercase text-slate-950">{isStandby ? "Detail Unit Standby" : "Detail Unit Jalan"}</h1>
+                            <p className="text-[11px] font-black uppercase tracking-[0.18em] text-blue-200">On The Road</p>
+                            <h1 className="truncate text-2xl font-black uppercase tracking-tight text-white sm:text-3xl">{isStandby ? "Detail Unit Standby" : "Detail Unit Jalan"}</h1>
                         </div>
                     </div>
                 </section>
 
-                <section className="rounded-xl bg-slate-950 p-5 text-white shadow-xl shadow-slate-200">
-                    <div className="grid gap-5 lg:grid-cols-[1fr_0.75fr_0.75fr_0.75fr]">
-                        <div>
-                            <div className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-xs font-black uppercase tracking-wide text-cyan-200"><Truck size={15} /> Unit</div>
-                            <h2 className="mt-4 text-3xl font-black">{record.nopol || "-"}</h2>
-                            <p className="mt-2 text-sm font-semibold text-slate-300">{isStandby ? record.tipe : record.tipe_unit || "-"} di area {record.area || "-"}.</p>
-                        </div>
-                        <div className="rounded-lg border border-white/10 bg-white/10 p-4">
-                            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-300"><CircleDollarSign size={15} /> Tarif</div>
-                            <p className="mt-2 max-w-full overflow-x-auto whitespace-nowrap text-lg font-black tabular-nums">{formatRp(record.tagihan)}</p>
-                        </div>
-                        <div className="rounded-lg border border-white/10 bg-white/10 p-4">
-                            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-300"><Gauge size={15} /> Biaya</div>
-                            <p className="mt-2 max-w-full overflow-x-auto whitespace-nowrap text-lg font-black tabular-nums">{formatRp(record.total_biaya_operasional)}</p>
-                        </div>
-                        <div className="rounded-lg border border-white/10 bg-white/10 p-4">
-                            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-300"><MapPin size={15} /> Profit</div>
-                            <p className="mt-2 max-w-full overflow-x-auto whitespace-nowrap text-lg font-black tabular-nums">{formatRp(record.profit_trip)}</p>
-                        </div>
+                <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-400"><Truck size={16} aria-hidden="true" /> Unit</div>
+                        <p className="mt-3 text-2xl font-black text-slate-950">{record.nopol || "-"}</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-500">{isStandby ? record.tipe : record.tipe_unit || "-"}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-400"><MapPin size={16} aria-hidden="true" /> Lokasi</div>
+                        <p className="mt-3 text-2xl font-black text-slate-950">{record.area || "-"}</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-500">{isStandby ? record.region || "-" : "-"}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-400"><Truck size={16} aria-hidden="true" /> Driver</div>
+                        <p className="mt-3 text-2xl font-black text-slate-950">{record.driver || "-"}</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-500">{record.nama_driver || "-"}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-400"><Truck size={16} aria-hidden="true" /> Status</div>
+                        <p className="mt-3 text-2xl font-black text-slate-950">{record.status_label || record.status || "-"}</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-500">{isStandby ? "Unit standby" : "Operasional aktif"}</p>
                     </div>
                 </section>
 
@@ -68,37 +58,27 @@ export default function Detail({ record = {}, isStandby = false, backUrl = "/on-
                         <InfoItem label="Status" value={record.status} />
                     </section>
                 ) : (
-                    <>
-                        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                            <InfoItem label="Tanggal" value={record.tanggal_normalized || record.tanggal} />
-                            <InfoItem label="Project" value={record.project} />
-                            <InfoItem label="Area" value={record.area} />
-                            <InfoItem label="Driver" value={record.driver} />
-                            <InfoItem label="Helper" value={record.helper} />
-                            <InfoItem label="Rute" value={record.rute} />
-                            <InfoItem label="Status" value={record.status} />
-                            <InfoItem label="Total KM" value={record.total_km} />
-                        </section>
-
-                        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
-                            <div className="border-b border-slate-100 px-5 py-4">
-                                <h2 className="text-sm font-black uppercase tracking-wide text-slate-950">Biaya Operasional</h2>
-                                <p className="mt-1 text-xs font-semibold text-slate-500">Ringkasan biaya lapangan dari record yang dipilih.</p>
-                            </div>
-                            <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4">
-                                <InfoItem label="Total Tarif" value={formatRp(record.total_tarif)} />
-                                <InfoItem label="Tagihan" value={formatRp(record.tagihan)} />
-                                <InfoItem label="Total Biaya Operasional" value={formatRp(record.total_biaya_operasional)} />
-                                <InfoItem label="Profit Trip" value={formatRp(record.profit_trip)} />
-                                <InfoItem label="BBM" value={formatRp(record.total_nominal_pengisian_bbm)} />
-                                <InfoItem label="Tol" value={formatRp(record.tol)} />
-                                <InfoItem label="Parkir Resmi" value={formatRp(record.parkir_resmi)} />
-                                <InfoItem label="Biaya Lainnya" value={formatRp(record.biaya_lainnya)} />
-                            </div>
-                        </section>
-                    </>
+                    <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                        <InfoItem label="Tanggal" value={record.tanggal_normalized || record.tanggal} />
+                        <InfoItem label="Project" value={record.project} />
+                        <InfoItem label="Area" value={record.area} />
+                        <InfoItem label="Driver" value={record.driver} />
+                        <InfoItem label="Helper" value={record.helper} />
+                        <InfoItem label="Rute" value={record.rute} />
+                        <InfoItem label="Status" value={record.status} />
+                        <InfoItem label="Total KM" value={record.total_km} />
+                    </section>
                 )}
             </div>
         </AdminLayout>
+    );
+}
+
+function InfoItem({ label, value }) {
+    return (
+        <div className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+            <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{label}</p>
+            <p className="mt-2 text-base font-black text-slate-950">{value || "-"}</p>
+        </div>
     );
 }
