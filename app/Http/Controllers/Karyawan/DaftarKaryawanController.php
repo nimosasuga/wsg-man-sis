@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Karyawan;
 
 use App\Http\Controllers\Controller;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -142,6 +143,319 @@ class DaftarKaryawanController extends Controller
         ['Related ABSENs', 'Related ABSENs'],
     ];
 
+    public function hub(): Response
+    {
+        $today = Carbon::today();
+        $rows = DB::table('hr_manager_db_pegawai')
+            ->select(['id_key', 'nama_karyawan', 'nip', 'jabatan', 'area', 'status', 'awal_pkwt', 'akhir_pkwt', 'tanggal_bergabung', 'jenis_sim', 'bpjk_kes', 'bpjs_tk', 'rekening'])
+            ->orderByRaw("CASE WHEN nama_karyawan IS NULL OR nama_karyawan = '' THEN 1 ELSE 0 END")
+            ->orderBy('nama_karyawan')
+            ->get();
+
+        $aktif = 0;
+        $hampirExpired = 0;
+        $expired = 0;
+        $tetap = 0;
+        $nonAktif = 0;
+        $areas = [];
+        $simTerisi = 0;
+        $bpjsTerisi = 0;
+        $rekeningTerisi = 0;
+
+        foreach ($rows as $row) {
+            if (in_array(strtoupper(trim((string) ($row->status ?? ''))), $this->inactiveStatuses, true)) {
+                $nonAktif++;
+            }
+            $contract = $this->computeContractMetrics($row, $today);
+            match ($contract['status_kontrak']) {
+                'AKTIF' => $aktif++,
+                'HAMPIR EXPIRED' => $hampirExpired++,
+                'EXPIRED' => $expired++,
+                'TETAP' => $tetap++,
+                default => null,
+            };
+
+            $area = trim((string) ($row->area ?? ''));
+            if ($area !== '') {
+                $areas[$area] = true;
+            }
+            if (trim((string) ($row->jenis_sim ?? '')) !== '') {
+                $simTerisi++;
+            }
+            if (trim((string) ($row->bpjk_kes ?? '')) !== '' || trim((string) ($row->bpjs_tk ?? '')) !== '') {
+                $bpjsTerisi++;
+            }
+            if (trim((string) ($row->rekening ?? '')) !== '') {
+                $rekeningTerisi++;
+            }
+        }
+
+        $totalAbsensi = DB::table('operasional_absen')->count();
+
+        $quickSearch = $rows->map(fn ($row) => [
+            'id_key' => $row->id_key,
+            'nama_karyawan' => $row->nama_karyawan,
+            'nip' => $row->nip,
+            'jabatan' => $row->jabatan,
+            'area' => $row->area,
+            'status' => $row->status,
+        ])->values();
+
+        return Inertia::render('Karyawan/DaftarKaryawan/Hub', [
+            'metrics' => [
+                'totalPegawai' => $rows->count(),
+                'aktif' => $aktif,
+                'hampirExpired' => $hampirExpired,
+                'expired' => $expired,
+                'tetap' => $tetap,
+                'nonAktif' => $nonAktif,
+                'totalAbsensi' => $totalAbsensi,
+                'totalArea' => count($areas),
+                'simTerisi' => $simTerisi,
+                'bpjsTerisi' => $bpjsTerisi,
+                'rekeningTerisi' => $rekeningTerisi,
+            ],
+            'quickSearch' => $quickSearch,
+        ]);
+    }
+
+    public function absensi(Request $request): Response
+    {
+        $search = trim((string) $request->query('search', ''));
+        $bulan = trim((string) $request->query('bulan', 'all'));
+        $area = trim((string) $request->query('area', 'all'));
+        $status = trim((string) $request->query('status', 'all'));
+
+        $query = DB::table('operasional_absen');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                    ->orWhere('area', 'like', "%{$search}%")
+                    ->orWhere('nomer_si', 'like', "%{$search}%");
+            });
+        }
+
+        if ($bulan !== '' && strtolower($bulan) !== 'all') {
+            $query->where('bulan', $bulan);
+        }
+
+        if ($area !== '' && strtolower($area) !== 'all') {
+            $query->where('area', $area);
+        }
+
+        if ($status !== '' && strtolower($status) !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $summaryRow = (clone $query)
+            ->selectRaw("
+                COUNT(*) as total,
+                SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) = 'MASUK' THEN 1 ELSE 0 END) as masuk,
+                SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) IN ('BERANGKAT LUAR KOTA', 'PULANG DARI LUAR KOTA') THEN 1 ELSE 0 END) as luar_kota,
+                SUM(CASE WHEN (NULLIF(TRIM(COALESCE(jam_overtime, '')), '') IS NOT NULL AND TRIM(COALESCE(jam_overtime, '')) NOT IN ('0', '00:00:00', '00:00')) OR NULLIF(TRIM(COALESCE(lembur, '')), '') IS NOT NULL THEN 1 ELSE 0 END) as lembur
+            ")
+            ->first();
+
+        $records = $query
+            ->select([
+                'id_key',
+                'nomer_si',
+                'nama',
+                'area',
+                'tanggal',
+                'bulan',
+                'waktu_masuk',
+                'waktu_pulang',
+                'total_waktu_kerja',
+                'selisih_jam_kerja',
+                'status',
+                'jam_overtime',
+                'lembur',
+                'tarif_ovt',
+                'total_ovt',
+                'approval_ovt',
+                'status_kerja',
+                'email',
+                'maps_masuk',
+                'maps_pulang',
+                'keterangan',
+            ])
+            ->orderByDesc('tanggal')
+            ->orderByDesc('waktu_masuk')
+            ->paginate(50)
+            ->withQueryString();
+
+        $names = collect($records->items())
+            ->pluck('nama')
+            ->filter(fn ($name) => filled($name))
+            ->map(fn ($name) => strtoupper(trim((string) $name)))
+            ->unique()
+            ->values()
+            ->all();
+
+        $employeeLookup = [];
+        if ($names !== []) {
+            $placeholders = implode(',', array_fill(0, count($names), '?'));
+            $employeeLookup = DB::table('hr_manager_db_pegawai')
+                ->select(['id_key', 'nama_karyawan', 'divisi', 'jabatan', 'email'])
+                ->whereRaw("UPPER(TRIM(COALESCE(nama_karyawan, ''))) IN ({$placeholders})", $names)
+                ->get()
+                ->keyBy(fn ($emp) => strtoupper(trim((string) $emp->nama_karyawan)))
+                ->all();
+        }
+
+        $records->through(function ($row) use ($employeeLookup) {
+            $match = $employeeLookup[strtoupper(trim((string) ($row->nama ?? '')))] ?? null;
+            $row->employee_id_key = $match->id_key ?? null;
+            $row->project = $match->divisi ?? null;
+            $row->jabatan = $match->jabatan ?? null;
+            $row->email = $row->email ?: ($match->email ?? null);
+
+            return $row;
+        });
+
+        $absenDistinct = fn (string $column) => DB::table('operasional_absen')
+            ->whereNotNull($column)
+            ->where($column, '!=', '')
+            ->distinct()
+            ->orderBy($column)
+            ->pluck($column)
+            ->values()
+            ->all();
+
+        return Inertia::render('Karyawan/DaftarKaryawan/Absensi', [
+            'records' => $records,
+            'summary' => [
+                'total' => (int) ($summaryRow->total ?? 0),
+                'masuk' => (int) ($summaryRow->masuk ?? 0),
+                'luarKota' => (int) ($summaryRow->luar_kota ?? 0),
+                'lembur' => (int) ($summaryRow->lembur ?? 0),
+            ],
+            'filters' => [
+                'search' => $search,
+                'bulan' => $bulan ?: 'all',
+                'area' => $area ?: 'all',
+                'status' => $status ?: 'all',
+            ],
+            'options' => [
+                'bulan' => $absenDistinct('bulan'),
+                'area' => $absenDistinct('area'),
+                'status' => $absenDistinct('status'),
+            ],
+        ]);
+    }
+
+    public function status(): Response
+    {
+        return $this->renderSubView('status', [
+            'status_pkwt',
+            'awal_pkwt',
+            'akhir_pkwt',
+            'masa_aktif',
+            'hari_aktif',
+            'tanggal_bergabung',
+        ]);
+    }
+
+    public function jabatanArea(): Response
+    {
+        return $this->renderSubView('jabatan-area', [
+            'level',
+            'tanggal_bergabung',
+        ]);
+    }
+
+    public function sim(): Response
+    {
+        return $this->renderSubView('sim', [
+            'jenis_sim',
+            'no_sim',
+            'masa_berlaku',
+            'awal_pkwt',
+            'akhir_pkwt',
+        ]);
+    }
+
+    public function bpjs(): Response
+    {
+        return $this->renderSubView('bpjs', [
+            'bpjk_kes',
+            'bpjs_tk',
+            'no_npwp',
+        ]);
+    }
+
+    public function payroll(): Response
+    {
+        return $this->renderSubView('payroll', [
+            'nama_bank',
+            'rekening',
+            'nama_pemilik_rekening',
+        ]);
+    }
+
+    private function renderSubView(string $section, array $extraColumns): Response
+    {
+        $baseColumns = [
+            'id_key',
+            'nama_karyawan',
+            'nama_panggilan',
+            'nip',
+            'divisi',
+            'jabatan',
+            'area',
+            'status',
+        ];
+
+        $columns = array_values(array_unique(array_merge($baseColumns, $extraColumns)));
+
+        $employees = DB::table('hr_manager_db_pegawai')
+            ->select($columns)
+            ->orderByRaw("CASE WHEN nama_karyawan IS NULL OR nama_karyawan = '' THEN 1 ELSE 0 END")
+            ->orderBy('nama_karyawan')
+            ->get();
+
+        if ($section === 'status') {
+            $today = Carbon::today();
+            $employees = $employees->map(function ($row) use ($today) {
+                $contract = $this->computeContractMetrics($row, $today);
+                $row->status_kontrak = $contract['status_kontrak'];
+                $row->sisa_hari = $contract['sisa_hari'];
+                $row->lama_bergabung = $contract['lama_bergabung'];
+
+                return $row;
+            });
+        } elseif ($section === 'sim') {
+            $today = Carbon::today();
+            $employees = $employees
+                ->filter(fn ($row) => $this->computeContractMetrics($row, $today)['status_kontrak'] !== 'EXPIRED')
+                ->map(function ($row) use ($today) {
+                    $sim = $this->computeSimMetrics($row, $today);
+                    $row->status_sim = $sim['status_sim'];
+                    $row->sisa_sim_hari = $sim['sisa_sim_hari'];
+                    $row->jenis_sim_label = $sim['jenis_sim_label'];
+
+                    return $row;
+                })
+                ->values();
+        }
+
+        return Inertia::render('Karyawan/DaftarKaryawan/SubView', [
+            'section' => $section,
+            'employees' => $employees,
+            'filters' => [
+                'divisi' => $this->distinctValues('divisi'),
+                'jabatan' => $this->distinctValues('jabatan'),
+                'area' => $this->distinctValues('area'),
+                'status' => $this->distinctValues('status'),
+                'status_pkwt' => $this->distinctValues('status_pkwt'),
+                'jenis_sim' => $this->distinctValues('jenis_sim'),
+                'nama_bank' => $this->distinctValues('nama_bank'),
+            ],
+        ]);
+    }
+
     public function index(): Response
     {
         $rows = DB::table('hr_manager_db_pegawai')
@@ -252,7 +566,7 @@ class DaftarKaryawanController extends Controller
             });
         }
 
-        foreach (['divisi', 'jabatan', 'area', 'status'] as $filter) {
+        foreach (['divisi', 'jabatan', 'area', 'status', 'status_pkwt'] as $filter) {
             $value = trim((string) $request->query($filter, 'all'));
 
             if ($value !== '' && strtolower($value) !== 'all') {
@@ -426,6 +740,108 @@ class DaftarKaryawanController extends Controller
         return redirect()
             ->route('daftar-karyawan.index')
             ->with('success', 'Data karyawan berhasil dihapus.');
+    }
+
+    private function parseFlexibleDate(?string $value): ?Carbon
+    {
+        $text = trim((string) $value);
+        if ($text === '' || str_starts_with($text, '0000-00-00')) {
+            return null;
+        }
+
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $text, $match)) {
+            return checkdate((int) $match[2], (int) $match[3], (int) $match[1])
+                ? Carbon::createFromDate((int) $match[1], (int) $match[2], (int) $match[3])->startOfDay()
+                : null;
+        }
+
+        if (preg_match('/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/', $text, $match)) {
+            $first = (int) $match[1];
+            $second = (int) $match[2];
+            $year = (int) $match[3];
+
+            if ($first > 12 && $second <= 12) {
+                [$month, $day] = [$second, $first];
+            } else {
+                [$month, $day] = [$first, $second];
+            }
+
+            return checkdate($month, $day, $year)
+                ? Carbon::createFromDate($year, $month, $day)->startOfDay()
+                : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{status_kontrak: string, sisa_hari: int, lama_bergabung: ?string}
+     */
+    private function computeContractMetrics(object $row, Carbon $today): array
+    {
+        $awalBlank = trim((string) ($row->awal_pkwt ?? '')) === '';
+        $akhirBlank = trim((string) ($row->akhir_pkwt ?? '')) === '';
+
+        if ($awalBlank && $akhirBlank) {
+            $sisaHari = 0;
+            $statusKontrak = 'TETAP';
+        } else {
+            $akhirDate = $this->parseFlexibleDate($row->akhir_pkwt ?? null);
+            $sisaHari = $akhirDate ? (int) $today->diffInDays($akhirDate, false) : 0;
+
+            if ($sisaHari <= 0) {
+                $statusKontrak = 'EXPIRED';
+            } elseif ($sisaHari <= 30) {
+                $statusKontrak = 'HAMPIR EXPIRED';
+            } else {
+                $statusKontrak = 'AKTIF';
+            }
+        }
+
+        $lamaBergabung = null;
+        $joinDate = $this->parseFlexibleDate($row->tanggal_bergabung ?? null);
+        if ($joinDate && $joinDate->lte($today)) {
+            $diff = $joinDate->diff($today);
+            $parts = [];
+            if ($diff->y > 0) {
+                $parts[] = "{$diff->y} Tahun";
+            }
+            if ($diff->m > 0) {
+                $parts[] = "{$diff->m} Bulan";
+            }
+            $lamaBergabung = $parts !== [] ? implode(' ', $parts) : '< 1 Bulan';
+        }
+
+        return [
+            'status_kontrak' => $statusKontrak,
+            'sisa_hari' => $sisaHari,
+            'lama_bergabung' => $lamaBergabung,
+        ];
+    }
+
+    /**
+     * @return array{status_sim: string, sisa_sim_hari: int, jenis_sim_label: string}
+     */
+    private function computeSimMetrics(object $row, Carbon $today): array
+    {
+        $expiryDate = $this->parseFlexibleDate($row->masa_berlaku ?? null);
+        $sisaHari = $expiryDate ? (int) $today->diffInDays($expiryDate, false) : 0;
+
+        if ($sisaHari <= 0) {
+            $statusSim = 'EXPIRED';
+        } elseif ($sisaHari <= 30) {
+            $statusSim = 'HAMPIR EXPIRED';
+        } else {
+            $statusSim = 'AKTIF';
+        }
+
+        $jenis = trim((string) ($row->jenis_sim ?? ''));
+
+        return [
+            'status_sim' => $statusSim,
+            'sisa_sim_hari' => $sisaHari,
+            'jenis_sim_label' => $jenis !== '' ? $jenis : 'NONE',
+        ];
     }
 
     private function distinctValues(string $column): array

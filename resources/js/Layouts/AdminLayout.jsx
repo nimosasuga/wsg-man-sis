@@ -23,7 +23,6 @@ import {
     X,
     ShieldCheck,
     ArrowUpRight,
-    Database,
     Gauge,
     Pin,
     PinOff,
@@ -73,24 +72,6 @@ const menus = [
     { name: "Daftar Karyawan", icon: Users, path: "/daftar-karyawan", permission: "employees.view" },
     { name: "Riwayat Service Unit", icon: PenTool, path: "/riwayat-service-unit", permission: "service.view" },
     { name: "System Activity Log", icon: Activity, path: "/system/activity-log", superAdminOnly: true },
-    {
-        name: "CRUD Data",
-        icon: Database,
-        path: "/module-records",
-        activePaths: ["/module-records"],
-        superAdminOnly: true,
-        anyPermissions: [
-            "biaya.manage",
-            "profit-unit.manage",
-            "inventory.manage",
-            "on-the-road.manage",
-            "approval.manage",
-            "finance-documents.manage",
-            "system.manage",
-        ],
-    },
-    { name: "Mapping Database", icon: Activity, path: "/system/data-health", activePaths: ["/system/data-health"], superAdminOnly: true },
-    { name: "Database", icon: Database, path: "/database-manager", activePaths: ["/database-manager"], permission: "database.manage", superAdminOnly: true },
     { name: "Role & Akses", icon: ShieldCheck, path: "/system/access-control", superAdminOnly: true },
 ];
 
@@ -282,7 +263,7 @@ export default function AdminLayout({ children }) {
 
     const isExpanded = isDesktop ? isSidebarOpen : true;
     const sidebarWidthClass = isExpanded ? "w-[260px]" : "w-[80px]";
-    const administrationMenuNames = ["CRUD Data", "Mapping Database", "Database", "Role & Akses"];
+    const administrationMenuNames = ["Role & Akses"];
     const mainMenus = visibleMenus.filter((menu) => !administrationMenuNames.includes(menu.name));
     const administrationMenus = visibleMenus.filter((menu) => administrationMenuNames.includes(menu.name));
     const handleLogout = () => {

@@ -6,44 +6,27 @@ import {
     CalendarClock,
     CreditCard,
     Edit3,
+    GraduationCap,
     IdCard,
     Mail,
     MapPin,
     Phone,
     ShieldCheck,
     Trash2,
-    User,
 } from "lucide-react";
 import AdminLayout from "../../../Layouts/AdminLayout";
-
-const statusTone = {
-    AKTIF: "border-emerald-100 bg-emerald-50 text-emerald-700",
-    EXPIRED: "border-rose-100 bg-rose-50 text-rose-700",
-    "HAMPIR EXPIRED": "border-amber-100 bg-amber-50 text-amber-700",
-};
-
-const value = (item) => item || "-";
-
-function StatusPill({ value: status }) {
-    const label = status || "BELUM DIISI";
-
-    return (
-        <span className={`inline-flex rounded-full border px-3 py-1.5 text-xs font-bold tracking-wide ${statusTone[label] || "border-slate-200 bg-slate-100 text-slate-600"}`}>
-            {label}
-        </span>
-    );
-}
+import { PkwtBadge, StatusPill, displayText, getInitials } from "./employeeUi";
 
 function InfoCard({ title, icon: Icon, children }) {
     return (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-4 flex items-center gap-2">
-                <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#f1efff] text-[#635bff]">
-                    <Icon size={18} />
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
+                <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#f1efff] text-[#635bff]">
+                    <Icon size={17} />
                 </div>
-                <h2 className="text-base font-bold text-slate-950">{title}</h2>
+                <h2 className="text-sm font-bold text-slate-950">{title}</h2>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{children}</div>
         </section>
     );
 }
@@ -51,8 +34,10 @@ function InfoCard({ title, icon: Icon, children }) {
 function Field({ label, children, wide = false }) {
     return (
         <div className={wide ? "sm:col-span-2" : ""}>
-            <p className="text-xs font-semibold text-slate-400">{label}</p>
-            <p className="mt-1 break-words text-sm font-bold leading-6 text-slate-800">{value(children)}</p>
+            <p className="text-xs font-medium text-slate-400">{label}</p>
+            <div className="mt-0.5 break-words text-sm font-semibold leading-6 text-slate-800">
+                {children || "-"}
+            </div>
         </div>
     );
 }
@@ -67,140 +52,163 @@ export default function Detail({ employee }) {
 
     return (
         <AdminLayout>
-            <Head title={`Detail Karyawan - ${employee.nama_karyawan || employee.id_key}`} />
+            <Head title={`Detail Karyawan - ${employee.nama_karyawan || "Profil"}`} />
 
             <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Link
                         href="/daftar-karyawan"
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#bdb8ff] hover:text-[#635bff]"
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#bdb8ff] hover:text-[#635bff]"
                     >
-                        <ArrowLeft size={16} />
+                        <ArrowLeft size={15} />
                         Kembali ke Daftar Karyawan
                     </Link>
-                    {canManage && <div className="flex flex-wrap gap-2">
-                        <Link
-                            href={`/daftar-karyawan/${employee.id_key}/edit`}
-                            className="inline-flex items-center gap-2 rounded-lg bg-[#635bff] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#554de8]"
-                        >
-                            <Edit3 size={16} />
-                            Edit
-                        </Link>
-                        <button
-                            type="button"
-                            onClick={destroy}
-                            className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-sm font-black text-white shadow-sm transition hover:bg-rose-700"
-                        >
-                            <Trash2 size={16} />
-                            Hapus
-                        </button>
-                    </div>}
+                    {canManage && (
+                        <div className="flex flex-wrap gap-2">
+                            <Link
+                                href={`/daftar-karyawan/${employee.id_key}/edit`}
+                                className="inline-flex items-center gap-2 rounded-lg bg-[#635bff] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#554de8]"
+                            >
+                                <Edit3 size={15} />
+                                Edit Data
+                            </Link>
+                            <button
+                                type="button"
+                                onClick={destroy}
+                                className="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-600 hover:text-white"
+                            >
+                                <Trash2 size={15} />
+                                Hapus
+                            </button>
+                        </div>
+                    )}
                 </div>
 
                 <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                    <div className="p-5 sm:p-6">
-                    <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-                        <div className="min-w-0">
-                            <div className="inline-flex items-center gap-2 rounded-full bg-[#f1efff] px-3 py-1.5 text-xs font-bold text-[#635bff]">
-                                <User size={15} />
-                                Detail Karyawan
+                    <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex min-w-0 items-center gap-4">
+                            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#f1efff] text-lg font-bold text-[#635bff]">
+                                {getInitials(employee.nama_karyawan)}
                             </div>
-                            <h1 className="mt-4 break-words text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-                                {value(employee.nama_karyawan)}
-                            </h1>
-                            <p className="mt-2 text-sm text-slate-500">
-                                {value(employee.jabatan)} | {value(employee.divisi)} | {value(employee.area)}
-                            </p>
+                            <div className="min-w-0">
+                                <h1 className="break-words text-2xl font-bold tracking-tight text-slate-950">
+                                    {displayText(employee.nama_karyawan)}
+                                </h1>
+                                <p className="mt-1 text-sm text-slate-500">
+                                    NIP {displayText(employee.nip)} · {displayText(employee.jabatan)} · {displayText(employee.divisi)} ·{" "}
+                                    {displayText(employee.area)}
+                                </p>
+                            </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <StatusPill value={employee.status} />
-                            <StatusPill value={employee.status_pkwt} />
+                            <PkwtBadge value={employee.status_pkwt} />
                         </div>
-                    </div>
                     </div>
                     <div className="h-1 bg-gradient-to-r from-[#635bff] via-cyan-400 to-emerald-400" />
                 </section>
 
                 <div className="grid gap-4 xl:grid-cols-2">
-                    <InfoCard title="Identitas" icon={IdCard}>
-                        <Field label="ID Key">{employee.id_key}</Field>
-                        <Field label="NIP">{employee.nip}</Field>
-                        <Field label="Nama Panggilan">{employee.nama_panggilan}</Field>
-                        <Field label="Jenis Kelamin">{employee.jenis_kelamin}</Field>
-                        <Field label="Agama">{employee.agama}</Field>
-                        <Field label="Status Pernikahan">{employee.status_pernikahan}</Field>
-                        <Field label="Tempat Lahir">{employee.tempat_lahir}</Field>
-                        <Field label="Tanggal Lahir / Umur">{`${value(employee.tanggal_lahir)} / ${value(employee.umur)}`}</Field>
-                        <Field label="No KTP">{employee.no_ktp}</Field>
-                        <Field label="No Kartu Keluarga">{employee.no_kartu_keluarga}</Field>
+                    <InfoCard title="Identitas Pribadi" icon={IdCard}>
+                        <Field label="NIP">{displayText(employee.nip)}</Field>
+                        <Field label="Nama Panggilan">{displayText(employee.nama_panggilan)}</Field>
+                        <Field label="Jenis Kelamin">{displayText(employee.jenis_kelamin)}</Field>
+                        <Field label="Agama">{displayText(employee.agama)}</Field>
+                        <Field label="Status Pernikahan">{displayText(employee.status_pernikahan)}</Field>
+                        <Field label="Tempat Lahir">{displayText(employee.tempat_lahir)}</Field>
+                        <Field label="Tanggal Lahir / Umur">
+                            {`${displayText(employee.tanggal_lahir)} / ${displayText(employee.umur)}`}
+                        </Field>
+                        <Field label="No KTP">{displayText(employee.no_ktp)}</Field>
+                        <Field label="No Kartu Keluarga">{displayText(employee.no_kartu_keluarga)}</Field>
                     </InfoCard>
 
-                    <InfoCard title="Pekerjaan" icon={BriefcaseBusiness}>
-                        <Field label="Divisi">{employee.divisi}</Field>
-                        <Field label="Jabatan">{employee.jabatan}</Field>
-                        <Field label="Level">{employee.level}</Field>
-                        <Field label="Area">{employee.area}</Field>
-                        <Field label="Tanggal Bergabung">{employee.tanggal_bergabung}</Field>
-                        <Field label="Awal PKWT">{employee.awal_pkwt}</Field>
-                        <Field label="Akhir PKWT">{employee.akhir_pkwt}</Field>
-                        <Field label="Masa Aktif">{employee.masa_aktif}</Field>
-                        <Field label="Hari Aktif">{employee.hari_aktif}</Field>
-                        <Field label="Status PKWT">{employee.status_pkwt}</Field>
+                    <InfoCard title="Pekerjaan & Kontrak" icon={BriefcaseBusiness}>
+                        <Field label="Divisi">{displayText(employee.divisi)}</Field>
+                        <Field label="Jabatan">{displayText(employee.jabatan)}</Field>
+                        <Field label="Level">{displayText(employee.level)}</Field>
+                        <Field label="Area Kerja">{displayText(employee.area)}</Field>
+                        <Field label="Tanggal Bergabung">{displayText(employee.tanggal_bergabung)}</Field>
+                        <Field label="Jenis Kontrak (PKWT)">{displayText(employee.status_pkwt)}</Field>
+                        <Field label="Awal PKWT">{displayText(employee.awal_pkwt)}</Field>
+                        <Field label="Akhir PKWT">{displayText(employee.akhir_pkwt)}</Field>
+                        <Field label="Masa Aktif">{displayText(employee.masa_aktif)}</Field>
+                        <Field label="Hari Aktif">{displayText(employee.hari_aktif)}</Field>
                     </InfoCard>
 
                     <InfoCard title="Kontak & Alamat" icon={Phone}>
                         <Field label="No Ponsel">
-                            <span className="inline-flex items-center gap-2">
-                                <Phone size={14} className="text-slate-400" />
-                                {value(employee.no_ponsel)}
-                            </span>
+                            {employee.no_ponsel ? (
+                                <a
+                                    href={`tel:${employee.no_ponsel}`}
+                                    className="inline-flex items-center gap-1.5 text-[#635bff] hover:underline"
+                                >
+                                    <Phone size={14} />
+                                    {employee.no_ponsel}
+                                </a>
+                            ) : (
+                                "-"
+                            )}
                         </Field>
                         <Field label="Email">
-                            <span className="inline-flex items-center gap-2">
-                                <Mail size={14} className="text-slate-400" />
-                                {value(employee.email)}
-                            </span>
+                            {employee.email ? (
+                                <a
+                                    href={`mailto:${employee.email}`}
+                                    className="inline-flex items-center gap-1.5 text-[#635bff] hover:underline"
+                                >
+                                    <Mail size={14} />
+                                    {employee.email}
+                                </a>
+                            ) : (
+                                "-"
+                            )}
                         </Field>
                         <Field label="Alamat KTP" wide>
-                            <span className="inline-flex items-start gap-2">
+                            <span className="inline-flex items-start gap-1.5">
                                 <MapPin size={14} className="mt-1 shrink-0 text-slate-400" />
-                                {value(employee.alamat_sesuai_ktp)}
+                                {displayText(employee.alamat_sesuai_ktp)}
                             </span>
                         </Field>
-                        <Field label="Alamat Domisili" wide>{employee.alamat_domisili}</Field>
+                        <Field label="Alamat Domisili" wide>
+                            {displayText(employee.alamat_domisili)}
+                        </Field>
                     </InfoCard>
 
-                    <InfoCard title="SIM, Bank, Pendidikan" icon={ShieldCheck}>
-                        <Field label="Jenis SIM">{employee.jenis_sim}</Field>
-                        <Field label="No SIM">{employee.no_sim}</Field>
+                    <InfoCard title="SIM & Kelengkapan" icon={ShieldCheck}>
+                        <Field label="Jenis SIM">{displayText(employee.jenis_sim)}</Field>
+                        <Field label="No SIM">{displayText(employee.no_sim)}</Field>
                         <Field label="Masa Berlaku SIM">
-                            <span className="inline-flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5">
                                 <CalendarClock size={14} className="text-slate-400" />
-                                {value(employee.masa_berlaku)}
+                                {displayText(employee.masa_berlaku)}
                             </span>
                         </Field>
-                        <Field label="Bank">
-                            <span className="inline-flex items-center gap-2">
-                                <CreditCard size={14} className="text-slate-400" />
-                                {value(employee.nama_bank)}
-                            </span>
+                        <Field label="Ukuran Baju / Sepatu">
+                            {`${displayText(employee.ukuran_baju)} / ${displayText(employee.ukuran_sepatu)}`}
                         </Field>
-                        <Field label="No Rekening">{employee.rekening}</Field>
-                        <Field label="Atas Nama Rekening">{employee.nama_pemilik_rekening}</Field>
-                        <Field label="Pendidikan">{employee.pendidikan}</Field>
-                        <Field label="Sekolah / Universitas">{employee.nama_sekolah_universitas}</Field>
-                        <Field label="Fakultas">{employee.fakultas}</Field>
-                        <Field label="Jurusan">{employee.jurusan}</Field>
-                        <Field label="NPWP">{employee.no_npwp}</Field>
-                        <Field label="BPJS Kesehatan">{employee.bpjk_kes}</Field>
-                        <Field label="BPJS TK">{employee.bpjs_tk}</Field>
-                        <Field label="Ukuran Baju / Sepatu">{`${value(employee.ukuran_baju)} / ${value(employee.ukuran_sepatu)}`}</Field>
+                    </InfoCard>
+
+                    <InfoCard title="Payroll, Pajak & BPJS" icon={CreditCard}>
+                        <Field label="Nama Bank">{displayText(employee.nama_bank)}</Field>
+                        <Field label="No Rekening">{displayText(employee.rekening)}</Field>
+                        <Field label="Atas Nama Rekening">{displayText(employee.nama_pemilik_rekening)}</Field>
+                        <Field label="NPWP">{displayText(employee.no_npwp)}</Field>
+                        <Field label="BPJS Kesehatan">{displayText(employee.bpjk_kes)}</Field>
+                        <Field label="BPJS Ketenagakerjaan">{displayText(employee.bpjs_tk)}</Field>
+                    </InfoCard>
+
+                    <InfoCard title="Pendidikan & Catatan" icon={GraduationCap}>
+                        <Field label="Pendidikan Terakhir">{displayText(employee.pendidikan)}</Field>
+                        <Field label="Sekolah / Universitas">{displayText(employee.nama_sekolah_universitas)}</Field>
+                        <Field label="Fakultas">{displayText(employee.fakultas)}</Field>
+                        <Field label="Jurusan">{displayText(employee.jurusan)}</Field>
+                        <Field label="Catatan" wide>
+                            {displayText(employee.keterangan)}
+                        </Field>
                     </InfoCard>
                 </div>
 
-                <InfoCard title="Keterangan" icon={User}>
-                    <Field label="Catatan" wide>{employee.keterangan}</Field>
-                </InfoCard>
+                <p className="text-right text-xs text-slate-400">ID Sistem: {employee.id_key}</p>
             </div>
         </AdminLayout>
     );
