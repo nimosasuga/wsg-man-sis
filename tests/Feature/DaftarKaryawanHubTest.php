@@ -6,6 +6,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class DaftarKaryawanHubTest extends TestCase
@@ -235,6 +236,8 @@ class DaftarKaryawanHubTest extends TestCase
                     ->where('section', $section));
         }
 
+        $todayWib = now('Asia/Jakarta')->toDateString();
+
         $this->withoutMiddleware()
             ->get('/daftar-karyawan/absensi?status=MASUK')
             ->assertOk()
@@ -243,8 +246,86 @@ class DaftarKaryawanHubTest extends TestCase
                 ->where('summary.total', 1)
                 ->where('summary.masuk', 1)
                 ->where('summary.lembur', 1)
+                ->has('dailySummaries', 7)
+                ->where('dailySummaries.0.tanggal', $todayWib)
+                ->where('dailySummaries.0.isToday', true)
+                ->where('dailyWeek.offset', 0)
+                ->where('dailyWeek.hasNext', false)
                 ->where('records.data.0.employee_id_key', 'emp-1')
                 ->where('records.data.0.project', 'OPERASIONAL')
                 ->where('records.data.0.jabatan', 'DRIVER'));
+
+        $this->withoutMiddleware()
+            ->get('/daftar-karyawan/absensi?week=1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Karyawan/DaftarKaryawan/Absensi')
+                ->has('dailySummaries', 7)
+                ->where('dailySummaries.0.isToday', false)
+                ->where('dailyWeek.offset', 1)
+                ->where('dailyWeek.hasNext', true));
+    }
+
+    public function test_absensi_daily_endpoint_returns_filtered_day_records_and_status_counts(): void
+    {
+        $this->withoutMiddleware()
+            ->getJson('/daftar-karyawan/absensi/harian?tanggal=2026-12-20')
+            ->assertOk()
+            ->assertJsonPath('tanggal', '2026-12-20')
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('statusCounts.MASUK', 1)
+            ->assertJsonPath('records.0.nama', 'Budi Santoso')
+            ->assertJsonPath('records.0.employee_id_key', 'emp-1')
+            ->assertJsonPath('records.0.jabatan', 'DRIVER');
+
+        $this->withoutMiddleware()
+            ->getJson('/daftar-karyawan/absensi/harian?tanggal=invalid-date')
+            ->assertUnprocessable();
+    }
+
+    public function test_absensi_excel_export_supports_id_en_and_per_day_filter(): void
+    {
+        $idResponse = $this->withoutMiddleware()
+            ->get('/daftar-karyawan/absensi/export.xlsx?lang=id&range=all')
+            ->assertOk();
+
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $idResponse->headers->get('content-type')
+        );
+
+        $tmpId = tempnam(sys_get_temp_dir(), 'abs_id_').'.xlsx';
+        file_put_contents($tmpId, $idResponse->streamedContent());
+        $sheetId = IOFactory::load($tmpId)->getActiveSheet();
+        unlink($tmpId);
+
+        $this->assertSame('Laporan Absensi Karyawan', $sheetId->getCell('A1')->getValue());
+        $this->assertSame('Tanggal', $sheetId->getCell('B4')->getValue());
+        $this->assertSame('Hari', $sheetId->getCell('C4')->getValue());
+        $this->assertSame('Nama Karyawan', $sheetId->getCell('D4')->getValue());
+        $this->assertSame('Jam Masuk', $sheetId->getCell('J4')->getValue());
+        $this->assertSame('Jam Pulang', $sheetId->getCell('K4')->getValue());
+        $this->assertSame('Status Kehadiran', $sheetId->getCell('R4')->getValue());
+        $this->assertSame('Budi Santoso', $sheetId->getCell('D5')->getValue());
+        $this->assertSame('Siti Aminah', $sheetId->getCell('D6')->getValue());
+
+        $enDailyResponse = $this->withoutMiddleware()
+            ->get('/daftar-karyawan/absensi/export.xlsx?lang=en&tanggal=2026-12-20')
+            ->assertOk();
+
+        $tmpEn = tempnam(sys_get_temp_dir(), 'abs_en_').'.xlsx';
+        file_put_contents($tmpEn, $enDailyResponse->streamedContent());
+        $sheetEn = IOFactory::load($tmpEn)->getActiveSheet();
+        unlink($tmpEn);
+
+        $this->assertSame('Employee Attendance Report', $sheetEn->getCell('A1')->getValue());
+        $this->assertSame('Date', $sheetEn->getCell('B4')->getValue());
+        $this->assertSame('Day', $sheetEn->getCell('C4')->getValue());
+        $this->assertSame('Employee Name', $sheetEn->getCell('D4')->getValue());
+        $this->assertSame('Clock In', $sheetEn->getCell('J4')->getValue());
+        $this->assertSame('Clock Out', $sheetEn->getCell('K4')->getValue());
+        $this->assertSame('Attendance Status', $sheetEn->getCell('R4')->getValue());
+        $this->assertSame('Budi Santoso', $sheetEn->getCell('D5')->getValue());
+        $this->assertStringContainsString('TOTAL OVERTIME PAY (1 records)', (string) $sheetEn->getCell('A6')->getValue());
     }
 }

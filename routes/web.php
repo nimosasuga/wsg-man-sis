@@ -161,6 +161,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/daftar-karyawan', [DaftarKaryawanController::class, 'hub'])->name('daftar-karyawan.index');
         Route::get('/daftar-karyawan/database', [DaftarKaryawanController::class, 'index'])->name('daftar-karyawan.database');
         Route::get('/daftar-karyawan/absensi', [DaftarKaryawanController::class, 'absensi'])->name('daftar-karyawan.absensi');
+        Route::get('/daftar-karyawan/absensi/harian', [DaftarKaryawanController::class, 'absensiDaily'])->name('daftar-karyawan.absensi.daily');
+        Route::get('/daftar-karyawan/absensi/export.xlsx', [DaftarKaryawanController::class, 'exportAbsensiExcel'])->name('daftar-karyawan.absensi.export-xlsx');
         Route::get('/daftar-karyawan/status', [DaftarKaryawanController::class, 'status'])->name('daftar-karyawan.status');
         Route::get('/daftar-karyawan/jabatan-area', [DaftarKaryawanController::class, 'jabatanArea'])->name('daftar-karyawan.jabatan-area');
         Route::get('/daftar-karyawan/sim', [DaftarKaryawanController::class, 'sim'])->name('daftar-karyawan.sim');

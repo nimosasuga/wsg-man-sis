@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Karyawan;
 
 use App\Http\Controllers\Controller;
+use App\Services\AbsensiExcelExporter;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -225,6 +229,7 @@ class DaftarKaryawanController extends Controller
         $bulan = trim((string) $request->query('bulan', 'all'));
         $area = trim((string) $request->query('area', 'all'));
         $status = trim((string) $request->query('status', 'all'));
+        $week = max(0, (int) $request->query('week', 0));
 
         $query = DB::table('operasional_absen');
 
@@ -257,63 +262,52 @@ class DaftarKaryawanController extends Controller
             ")
             ->first();
 
+        $today = Carbon::today('Asia/Jakarta');
+        $endDate = $today->copy()->subDays($week * 7);
+        $startDate = $endDate->copy()->subDays(6);
+
+        $dailyRows = (clone $query)
+            ->whereBetween('tanggal', [$startDate->toDateString(), $endDate->toDateString()])
+            ->selectRaw("
+                tanggal,
+                COUNT(*) as total,
+                SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) = 'MASUK' THEN 1 ELSE 0 END) as masuk,
+                SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) IN ('BERANGKAT LUAR KOTA', 'PULANG DARI LUAR KOTA') THEN 1 ELSE 0 END) as luar_kota,
+                SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) IN ('IZIN', 'SAKIT') THEN 1 ELSE 0 END) as izin_sakit
+            ")
+            ->groupBy('tanggal')
+            ->get()
+            ->keyBy(fn ($row) => substr((string) $row->tanggal, 0, 10));
+
+        $dailySummaries = [];
+        for ($i = 0; $i < 7; $i++) {
+            $dateString = $endDate->copy()->subDays($i)->toDateString();
+            $row = $dailyRows->get($dateString);
+
+            $dailySummaries[] = [
+                'tanggal' => $dateString,
+                'total' => (int) ($row->total ?? 0),
+                'masuk' => (int) ($row->masuk ?? 0),
+                'luarKota' => (int) ($row->luar_kota ?? 0),
+                'izinSakit' => (int) ($row->izin_sakit ?? 0),
+                'isToday' => $dateString === $today->toDateString(),
+            ];
+        }
+
+        $minDate = DB::table('operasional_absen')
+            ->whereNotNull('tanggal')
+            ->min('tanggal');
+        $minDateString = $minDate ? substr((string) $minDate, 0, 10) : null;
+
         $records = $query
-            ->select([
-                'id_key',
-                'nomer_si',
-                'nama',
-                'area',
-                'tanggal',
-                'bulan',
-                'waktu_masuk',
-                'waktu_pulang',
-                'total_waktu_kerja',
-                'selisih_jam_kerja',
-                'status',
-                'jam_overtime',
-                'lembur',
-                'tarif_ovt',
-                'total_ovt',
-                'approval_ovt',
-                'status_kerja',
-                'email',
-                'maps_masuk',
-                'maps_pulang',
-                'keterangan',
-            ])
+            ->select($this->absensiColumns())
             ->orderByDesc('tanggal')
             ->orderByDesc('waktu_masuk')
             ->paginate(50)
             ->withQueryString();
 
-        $names = collect($records->items())
-            ->pluck('nama')
-            ->filter(fn ($name) => filled($name))
-            ->map(fn ($name) => strtoupper(trim((string) $name)))
-            ->unique()
-            ->values()
-            ->all();
-
-        $employeeLookup = [];
-        if ($names !== []) {
-            $placeholders = implode(',', array_fill(0, count($names), '?'));
-            $employeeLookup = DB::table('hr_manager_db_pegawai')
-                ->select(['id_key', 'nama_karyawan', 'divisi', 'jabatan', 'email'])
-                ->whereRaw("UPPER(TRIM(COALESCE(nama_karyawan, ''))) IN ({$placeholders})", $names)
-                ->get()
-                ->keyBy(fn ($emp) => strtoupper(trim((string) $emp->nama_karyawan)))
-                ->all();
-        }
-
-        $records->through(function ($row) use ($employeeLookup) {
-            $match = $employeeLookup[strtoupper(trim((string) ($row->nama ?? '')))] ?? null;
-            $row->employee_id_key = $match->id_key ?? null;
-            $row->project = $match->divisi ?? null;
-            $row->jabatan = $match->jabatan ?? null;
-            $row->email = $row->email ?: ($match->email ?? null);
-
-            return $row;
-        });
+        $enrichedItems = $this->enrichAbsensiWithEmployees(collect($records->items()))->keyBy('id_key');
+        $records->through(fn ($row) => $enrichedItems->get($row->id_key, $row));
 
         $absenDistinct = fn (string $column) => DB::table('operasional_absen')
             ->whereNotNull($column)
@@ -326,6 +320,15 @@ class DaftarKaryawanController extends Controller
 
         return Inertia::render('Karyawan/DaftarKaryawan/Absensi', [
             'records' => $records,
+            'dailySummaries' => $dailySummaries,
+            'dailyWeek' => [
+                'offset' => $week,
+                'start' => $startDate->toDateString(),
+                'end' => $endDate->toDateString(),
+                'today' => $today->toDateString(),
+                'hasPrev' => $minDateString !== null && $startDate->toDateString() > $minDateString,
+                'hasNext' => $week > 0,
+            ],
             'summary' => [
                 'total' => (int) ($summaryRow->total ?? 0),
                 'masuk' => (int) ($summaryRow->masuk ?? 0),
@@ -344,6 +347,244 @@ class DaftarKaryawanController extends Controller
                 'status' => $absenDistinct('status'),
             ],
         ]);
+    }
+
+    public function absensiDaily(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->query(), [
+            'tanggal' => ['required', 'date_format:Y-m-d'],
+            'search' => ['nullable', 'string', 'max:150'],
+            'area' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Format tanggal tidak valid.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $validated = $validator->validated();
+
+        $tanggal = $validated['tanggal'];
+        $search = trim((string) ($validated['search'] ?? ''));
+        $area = trim((string) ($validated['area'] ?? 'all'));
+
+        $query = DB::table('operasional_absen')
+            ->where('tanggal', $tanggal);
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                    ->orWhere('area', 'like', "%{$search}%")
+                    ->orWhere('nomer_si', 'like', "%{$search}%");
+            });
+        }
+
+        if ($area !== '' && strtolower($area) !== 'all') {
+            $query->where('area', $area);
+        }
+
+        $rows = $this->enrichAbsensiWithEmployees(
+            $query
+                ->select($this->absensiColumns())
+                ->orderBy('nama')
+                ->orderByDesc('waktu_masuk')
+                ->get()
+        );
+
+        $statusCounts = $rows
+            ->groupBy(fn ($row) => strtoupper(trim((string) ($row->status ?? ''))) ?: 'LAINNYA')
+            ->map(fn (Collection $group) => $group->count())
+            ->sortDesc()
+            ->all();
+
+        return response()->json([
+            'tanggal' => $tanggal,
+            'total' => $rows->count(),
+            'statusCounts' => $statusCounts,
+            'records' => $rows->values()->all(),
+        ]);
+    }
+
+    public function exportAbsensiExcel(Request $request, AbsensiExcelExporter $exporter): StreamedResponse
+    {
+        $lang = strtolower(trim((string) $request->query('lang', 'id')));
+        if (! in_array($lang, ['id', 'en'], true)) {
+            $lang = 'id';
+        }
+
+        $range = strtolower(trim((string) $request->query('range', 'month')));
+        $allowedRanges = ['today', 'week', 'month', '3months', '6months', '1year', 'all'];
+        if (! in_array($range, $allowedRanges, true)) {
+            $range = 'month';
+        }
+
+        $tanggal = trim((string) $request->query('tanggal', ''));
+        $hasSpecificDate = $tanggal !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) === 1;
+
+        $search = trim((string) $request->query('search', ''));
+        $area = trim((string) $request->query('area', 'all'));
+        $status = trim((string) $request->query('status', 'all'));
+
+        $query = DB::table('operasional_absen');
+        $today = Carbon::today('Asia/Jakarta');
+
+        if ($hasSpecificDate) {
+            $query->where('tanggal', $tanggal);
+            $dateObj = Carbon::createFromFormat('Y-m-d', $tanggal, 'Asia/Jakarta');
+            $periodLabel = $dateObj->format('d/m/Y');
+            $filenameSlug = $tanggal;
+        } else {
+            [$startDate, $endDate, $periodLabel, $filenameSlug] = match ($range) {
+                'today' => [
+                    $today->toDateString(),
+                    $today->toDateString(),
+                    ($lang === 'en' ? 'Today (' : 'Hari Ini (').$today->format('d/m/Y').')',
+                    'hari-ini-'.$today->format('Ymd'),
+                ],
+                'week' => [
+                    $today->copy()->subDays(6)->toDateString(),
+                    $today->toDateString(),
+                    $today->copy()->subDays(6)->format('d/m/Y').' - '.$today->format('d/m/Y'),
+                    'mingguan',
+                ],
+                'month' => [
+                    $today->copy()->subDays(29)->toDateString(),
+                    $today->toDateString(),
+                    $today->copy()->subDays(29)->format('d/m/Y').' - '.$today->format('d/m/Y'),
+                    'bulanan',
+                ],
+                '3months' => [
+                    $today->copy()->subMonths(3)->toDateString(),
+                    $today->toDateString(),
+                    $today->copy()->subMonths(3)->format('d/m/Y').' - '.$today->format('d/m/Y'),
+                    '3-bulan',
+                ],
+                '6months' => [
+                    $today->copy()->subMonths(6)->toDateString(),
+                    $today->toDateString(),
+                    $today->copy()->subMonths(6)->format('d/m/Y').' - '.$today->format('d/m/Y'),
+                    '6-bulan',
+                ],
+                '1year' => [
+                    $today->copy()->subYear()->toDateString(),
+                    $today->toDateString(),
+                    $today->copy()->subYear()->format('d/m/Y').' - '.$today->format('d/m/Y'),
+                    '1-tahun',
+                ],
+                default => [
+                    null,
+                    null,
+                    $lang === 'en' ? 'All Records' : 'Semua Data',
+                    'semua',
+                ],
+            };
+
+            if ($startDate !== null && $endDate !== null) {
+                $query->whereBetween('tanggal', [$startDate, $endDate]);
+            }
+        }
+
+        $filterParts = [];
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                    ->orWhere('area', 'like', "%{$search}%")
+                    ->orWhere('nomer_si', 'like', "%{$search}%");
+            });
+            $filterParts[] = ($lang === 'en' ? 'Search: ' : 'Cari: ').$search;
+        }
+
+        if ($area !== '' && strtolower($area) !== 'all') {
+            $query->where('area', $area);
+            $filterParts[] = 'Area: '.$area;
+        }
+
+        if ($status !== '' && strtolower($status) !== 'all') {
+            $query->whereRaw('UPPER(TRIM(COALESCE(status, \'\'))) = ?', [strtoupper($status)]);
+            $filterParts[] = 'Status: '.strtoupper($status);
+        }
+
+        $rows = $this->enrichAbsensiWithEmployees(
+            $query
+                ->select($this->absensiColumns())
+                ->orderByDesc('tanggal')
+                ->orderBy('nama')
+                ->orderByDesc('waktu_masuk')
+                ->get()
+        );
+
+        return $exporter->download(
+            $rows,
+            $lang,
+            $periodLabel,
+            $filenameSlug,
+            $filterParts !== [] ? implode(', ', $filterParts) : null,
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function absensiColumns(): array
+    {
+        return [
+            'id_key',
+            'nomer_si',
+            'nama',
+            'area',
+            'tanggal',
+            'bulan',
+            'waktu_masuk',
+            'waktu_pulang',
+            'total_waktu_kerja',
+            'selisih_jam_kerja',
+            'status',
+            'jam_overtime',
+            'lembur',
+            'tarif_ovt',
+            'total_ovt',
+            'approval_ovt',
+            'status_kerja',
+            'email',
+            'maps_masuk',
+            'maps_pulang',
+            'keterangan',
+        ];
+    }
+
+    private function enrichAbsensiWithEmployees(Collection $rows): Collection
+    {
+        $names = $rows
+            ->pluck('nama')
+            ->filter(fn ($name) => filled($name))
+            ->map(fn ($name) => strtoupper(trim((string) $name)))
+            ->unique()
+            ->values()
+            ->all();
+
+        $employeeLookup = [];
+        if ($names !== []) {
+            $placeholders = implode(',', array_fill(0, count($names), '?'));
+            $employeeLookup = DB::table('hr_manager_db_pegawai')
+                ->select(['id_key', 'nama_karyawan', 'divisi', 'jabatan', 'email'])
+                ->whereRaw("UPPER(TRIM(COALESCE(nama_karyawan, ''))) IN ({$placeholders})", $names)
+                ->get()
+                ->keyBy(fn ($emp) => strtoupper(trim((string) $emp->nama_karyawan)))
+                ->all();
+        }
+
+        return $rows->map(function ($row) use ($employeeLookup) {
+            $match = $employeeLookup[strtoupper(trim((string) ($row->nama ?? '')))] ?? null;
+            $row->employee_id_key = $match->id_key ?? null;
+            $row->project = $match->divisi ?? null;
+            $row->jabatan = $match->jabatan ?? null;
+            $row->email = $row->email ?: ($match->email ?? null);
+
+            return $row;
+        });
     }
 
     public function status(): Response
