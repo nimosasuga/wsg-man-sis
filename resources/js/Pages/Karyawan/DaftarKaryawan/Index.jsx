@@ -141,6 +141,10 @@ export default function Index({ employees = [], filters = {} }) {
         const direction = sortDir === "asc" ? 1 : -1;
 
         return [...list].sort((a, b) => {
+            if (sortBy === "sisa_masa_pkwt") {
+                return (Number(a.sisa_kontrak_kerja ?? 0) - Number(b.sisa_kontrak_kerja ?? 0)) * direction;
+            }
+
             const valA =
                 sortBy === "bergabung"
                     ? String(a.tanggal_bergabung || "")
@@ -440,7 +444,7 @@ export default function Index({ employees = [], filters = {} }) {
 
                     <div className="hidden md:block">
                         <div className="table-scroll max-h-[64vh] overflow-auto">
-                            <table className="w-full text-left text-sm">
+                            <table className="w-full whitespace-nowrap text-left text-sm">
                                 <thead className="sticky top-0 z-20 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 shadow-[0_1px_0_rgba(226,232,240,1)]">
                                     <tr>
                                         <th className="px-4 py-3">
@@ -449,123 +453,137 @@ export default function Index({ employees = [], filters = {} }) {
                                                 onClick={() => toggleSort("nama")}
                                                 className="inline-flex items-center gap-1 hover:text-slate-900"
                                             >
-                                                Karyawan
+                                                Nama Karyawan
                                                 <ArrowUpDown size={12} className={sortBy === "nama" ? "text-[#635bff]" : "text-slate-400"} />
                                             </button>
                                         </th>
-                                        <th className="px-4 py-3">Posisi & Area</th>
-                                        <th className="px-4 py-3">
-                                            <button
-                                                type="button"
-                                                onClick={() => toggleSort("akhir_pkwt")}
-                                                className="inline-flex items-center gap-1 hover:text-slate-900"
-                                            >
-                                                Status & Kontrak
-                                                <ArrowUpDown size={12} className={sortBy === "akhir_pkwt" ? "text-[#635bff]" : "text-slate-400"} />
-                                            </button>
-                                        </th>
-                                        <th className="px-4 py-3">Kontak</th>
+                                        <th className="px-4 py-3">NIP</th>
+                                        <th className="px-4 py-3">Area</th>
                                         <th className="px-4 py-3">
                                             <button
                                                 type="button"
                                                 onClick={() => toggleSort("bergabung")}
                                                 className="inline-flex items-center gap-1 hover:text-slate-900"
                                             >
-                                                Bergabung
+                                                Tanggal Bergabung
                                                 <ArrowUpDown size={12} className={sortBy === "bergabung" ? "text-[#635bff]" : "text-slate-400"} />
                                             </button>
                                         </th>
+                                        <th className="px-4 py-3">Jabatan</th>
+                                        <th className="px-4 py-3">Awal PKWT</th>
+                                        <th className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleSort("akhir_pkwt")}
+                                                className="inline-flex items-center gap-1 hover:text-slate-900"
+                                            >
+                                                Akhir PKWT
+                                                <ArrowUpDown size={12} className={sortBy === "akhir_pkwt" ? "text-[#635bff]" : "text-slate-400"} />
+                                            </button>
+                                        </th>
+                                        <th className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleSort("sisa_masa_pkwt")}
+                                                className="inline-flex items-center gap-1 hover:text-slate-900"
+                                            >
+                                                Sisa Masa PKWT
+                                                <ArrowUpDown size={12} className={sortBy === "sisa_masa_pkwt" ? "text-[#635bff]" : "text-slate-400"} />
+                                            </button>
+                                        </th>
+                                        <th className="px-4 py-3">Status PKWT</th>
+                                        <th className="px-4 py-3">No. Ponsel</th>
                                         <th className="px-4 py-3 text-right">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {paginatedEmployees.map((employee) => (
-                                        <tr
-                                            key={employee.id_key}
-                                            onClick={(event) => openDetail(event, employee.id_key)}
-                                            className="cursor-pointer transition hover:bg-[#f8f7ff]"
-                                        >
-                                            <td className="px-4 py-3">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f1efff] text-xs font-bold text-[#635bff]">
-                                                        {getInitials(employee.nama_karyawan)}
-                                                    </div>
-                                                    <div className="min-w-0">
+                                    {paginatedEmployees.map((employee) => {
+                                        const sisaHari = Number(employee.sisa_kontrak_kerja ?? 0);
+                                        const sisaTone =
+                                            !employee.akhir_pkwt
+                                                ? "border-slate-200 bg-slate-50 text-slate-600"
+                                                : sisaHari <= 0
+                                                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                                                  : sisaHari <= 30
+                                                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                                                    : "border-emerald-200 bg-emerald-50 text-emerald-700";
+
+                                        return (
+                                            <tr
+                                                key={employee.id_key}
+                                                onClick={(event) => openDetail(event, employee.id_key)}
+                                                className="cursor-pointer transition hover:bg-[#f8f7ff]"
+                                            >
+                                                <td className="px-4 py-3">
+                                                    <div className="flex items-center gap-3">
+                                                        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#f1efff] text-[11px] font-bold text-[#635bff]">
+                                                            {getInitials(employee.nama_karyawan)}
+                                                        </div>
                                                         <Link
                                                             href={`/daftar-karyawan/${employee.id_key}`}
-                                                            className="block truncate font-bold text-slate-950 hover:text-[#635bff]"
+                                                            className="font-bold text-slate-950 hover:text-[#635bff]"
                                                         >
                                                             {displayText(employee.nama_karyawan)}
                                                         </Link>
-                                                        <p className="mt-0.5 text-xs text-slate-500">
-                                                            NIP: {displayText(employee.nip)}
-                                                            {employee.nama_panggilan ? ` · ${employee.nama_panggilan}` : ""}
-                                                        </p>
                                                     </div>
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <p className="font-semibold text-slate-800">{displayText(employee.jabatan)}</p>
-                                                <p className="mt-0.5 text-xs text-slate-500">
-                                                    {displayText(employee.divisi)} · {displayText(employee.area)}
-                                                </p>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <StatusPill value={employee.status} />
+                                                </td>
+                                                <td className="px-4 py-3 text-xs font-medium text-slate-600">
+                                                    {displayText(employee.nip)}
+                                                </td>
+                                                <td className="px-4 py-3 text-xs font-semibold text-slate-700">
+                                                    {displayText(employee.area)}
+                                                </td>
+                                                <td className="px-4 py-3 text-xs text-slate-700">
+                                                    {displayText(employee.tanggal_bergabung)}
+                                                </td>
+                                                <td className="px-4 py-3 text-xs font-semibold text-slate-800">
+                                                    {displayText(employee.jabatan)}
+                                                </td>
+                                                <td className="px-4 py-3 text-xs text-slate-700">
+                                                    {displayText(employee.awal_pkwt)}
+                                                </td>
+                                                <td className="px-4 py-3 text-xs text-slate-700">
+                                                    {displayText(employee.akhir_pkwt)}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${sisaTone}`}>
+                                                        {employee.sisa_masa_pkwt || `${sisaHari} Hari`}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3">
                                                     <PkwtBadge value={employee.status_pkwt} />
-                                                </div>
-                                                {employee.akhir_pkwt && (
-                                                    <p className="mt-1 text-xs text-slate-500">
-                                                        Akhir PKWT: {employee.akhir_pkwt}
-                                                    </p>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                                                    <Phone size={13} className="shrink-0 text-slate-400" />
-                                                    <span>{displayText(employee.no_ponsel)}</span>
-                                                </div>
-                                                {employee.email && (
-                                                    <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                                                        <Mail size={13} className="shrink-0 text-slate-400" />
-                                                        <span className="max-w-[180px] truncate">{employee.email}</span>
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                                                    <CalendarClock size={14} className="shrink-0 text-slate-400" />
-                                                    <span>{displayText(employee.tanggal_bergabung)}</span>
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
-                                                <div className="inline-flex items-center gap-1.5">
-                                                    <Link
-                                                        href={`/daftar-karyawan/${employee.id_key}`}
-                                                        aria-label={`Lihat detail ${employee.nama_karyawan || "karyawan"}`}
-                                                        title="Lihat detail"
-                                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-[#bdb8ff] hover:text-[#635bff]"
-                                                    >
-                                                        <Eye size={14} />
-                                                    </Link>
-                                                    {canManage && (
+                                                </td>
+                                                <td className="px-4 py-3 text-xs font-medium text-slate-700">
+                                                    {displayText(employee.no_ponsel)}
+                                                </td>
+                                                <td className="px-4 py-3 text-right">
+                                                    <div className="inline-flex items-center gap-1.5">
                                                         <Link
-                                                            href={`/daftar-karyawan/${employee.id_key}/edit`}
-                                                            aria-label={`Edit ${employee.nama_karyawan || "karyawan"}`}
-                                                            title="Edit karyawan"
+                                                            href={`/daftar-karyawan/${employee.id_key}`}
+                                                            aria-label={`Lihat detail ${employee.nama_karyawan || "karyawan"}`}
+                                                            title="Lihat detail"
                                                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-[#bdb8ff] hover:text-[#635bff]"
                                                         >
-                                                            <Edit3 size={14} />
+                                                            <Eye size={14} />
                                                         </Link>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
+                                                        {canManage && (
+                                                            <Link
+                                                                href={`/daftar-karyawan/${employee.id_key}/edit`}
+                                                                aria-label={`Edit ${employee.nama_karyawan || "karyawan"}`}
+                                                                title="Edit karyawan"
+                                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-[#bdb8ff] hover:text-[#635bff]"
+                                                            >
+                                                                <Edit3 size={14} />
+                                                            </Link>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
                                     {!filteredEmployees.length && (
                                         <tr>
-                                            <td colSpan={6} className="px-4 py-12 text-center text-sm font-medium text-slate-500">
+                                            <td colSpan={11} className="px-4 py-12 text-center text-sm font-medium text-slate-500">
                                                 Tidak ada data karyawan yang sesuai filter.
                                             </td>
                                         </tr>
@@ -600,10 +618,11 @@ export default function Index({ employees = [], filters = {} }) {
                                 </div>
 
                                 <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                                    <span>
-                                        {displayText(employee.divisi)} · {displayText(employee.area)}
-                                    </span>
+                                    <span>{displayText(employee.area)}</span>
                                     <PkwtBadge value={employee.status_pkwt} />
+                                    <span className="font-semibold text-slate-700">
+                                        Sisa: {employee.sisa_masa_pkwt || "0 Hari"}
+                                    </span>
                                     {employee.no_ponsel && (
                                         <span className="inline-flex items-center gap-1">
                                             <Phone size={12} className="text-slate-400" />

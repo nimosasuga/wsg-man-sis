@@ -262,7 +262,8 @@ class DaftarKaryawanController extends Controller
             ")
             ->first();
 
-        $today = Carbon::today('Asia/Jakarta');
+        $todayWib = Carbon::today('Asia/Jakarta');
+        $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
         $endDate = $today->copy()->subDays($week * 7);
         $startDate = $endDate->copy()->subDays(6);
 
@@ -428,7 +429,8 @@ class DaftarKaryawanController extends Controller
         $status = trim((string) $request->query('status', 'all'));
 
         $query = DB::table('operasional_absen');
-        $today = Carbon::today('Asia/Jakarta');
+        $todayWib = Carbon::today('Asia/Jakarta');
+        $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
 
         if ($hasSpecificDate) {
             $query->where('tanggal', $tanggal);
@@ -699,6 +701,9 @@ class DaftarKaryawanController extends Controller
 
     public function index(): Response
     {
+        $todayWib = Carbon::today('Asia/Jakarta');
+        $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
+
         $rows = DB::table('hr_manager_db_pegawai')
             ->select([
                 'id_key',
@@ -715,6 +720,7 @@ class DaftarKaryawanController extends Controller
                 'tanggal_bergabung',
                 'status',
                 'status_pkwt',
+                'awal_pkwt',
                 'akhir_pkwt',
                 'masa_aktif',
                 'hari_aktif',
@@ -724,27 +730,36 @@ class DaftarKaryawanController extends Controller
             ->orderByRaw("CASE WHEN nama_karyawan IS NULL OR nama_karyawan = '' THEN 1 ELSE 0 END")
             ->orderBy('nama_karyawan')
             ->get()
-            ->map(fn ($row) => [
-                'id_key' => $row->id_key,
-                'nama_karyawan' => $row->nama_karyawan,
-                'nama_panggilan' => $row->nama_panggilan,
-                'nip' => $row->nip,
-                'divisi' => $row->divisi,
-                'jabatan' => $row->jabatan,
-                'level' => $row->level,
-                'area' => $row->area,
-                'jenis_kelamin' => $row->jenis_kelamin,
-                'no_ponsel' => $row->no_ponsel,
-                'email' => $row->email,
-                'tanggal_bergabung' => $row->tanggal_bergabung,
-                'status' => $row->status,
-                'status_pkwt' => $row->status_pkwt,
-                'akhir_pkwt' => $row->akhir_pkwt,
-                'masa_aktif' => $row->masa_aktif,
-                'hari_aktif' => $row->hari_aktif,
-                'jenis_sim' => $row->jenis_sim,
-                'masa_berlaku' => $row->masa_berlaku,
-            ]);
+            ->map(function ($row) use ($today) {
+                // AppSheet formula: IF(ISNOTBLANK([akhir_pkwt]), FLOOR(HOUR([akhir_pkwt]-TODAY())/24), 0)
+                $akhirDate = $this->parseFlexibleDate($row->akhir_pkwt ?? null);
+                $sisaKontrakKerja = $akhirDate ? (int) $today->diffInDays($akhirDate, false) : 0;
+
+                return [
+                    'id_key' => $row->id_key,
+                    'nama_karyawan' => $row->nama_karyawan,
+                    'nama_panggilan' => $row->nama_panggilan,
+                    'nip' => $row->nip,
+                    'divisi' => $row->divisi,
+                    'jabatan' => $row->jabatan,
+                    'level' => $row->level,
+                    'area' => $row->area,
+                    'jenis_kelamin' => $row->jenis_kelamin,
+                    'no_ponsel' => $row->no_ponsel,
+                    'email' => $row->email,
+                    'tanggal_bergabung' => $row->tanggal_bergabung,
+                    'status' => $row->status,
+                    'status_pkwt' => $row->status_pkwt,
+                    'awal_pkwt' => $row->awal_pkwt,
+                    'akhir_pkwt' => $row->akhir_pkwt,
+                    'sisa_kontrak_kerja' => $sisaKontrakKerja,
+                    'sisa_masa_pkwt' => "{$sisaKontrakKerja} Hari",
+                    'masa_aktif' => $row->masa_aktif,
+                    'hari_aktif' => $row->hari_aktif,
+                    'jenis_sim' => $row->jenis_sim,
+                    'masa_berlaku' => $row->masa_berlaku,
+                ];
+            });
 
         $filled = fn (string $column) => DB::table('hr_manager_db_pegawai')
             ->whereNotNull($column)

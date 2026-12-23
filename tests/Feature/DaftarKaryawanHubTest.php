@@ -328,4 +328,55 @@ class DaftarKaryawanHubTest extends TestCase
         $this->assertSame('Budi Santoso', $sheetEn->getCell('D5')->getValue());
         $this->assertStringContainsString('TOTAL OVERTIME PAY (1 records)', (string) $sheetEn->getCell('A6')->getValue());
     }
+
+    public function test_database_computes_sisa_kontrak_kerja_and_sisa_masa_pkwt_like_appsheet(): void
+    {
+        $today = now('Asia/Jakarta')->startOfDay();
+        DB::table('hr_manager_db_pegawai')->delete();
+        DB::table('hr_manager_db_pegawai')->insert([
+            [
+                'id_key' => 'db-1',
+                'nama_karyawan' => 'Alpha Blank Akhir',
+                'nip' => 'NIP-01',
+                'area' => 'JAKARTA',
+                'jabatan' => 'ADMIN',
+                'awal_pkwt' => null,
+                'akhir_pkwt' => null,
+                'status_pkwt' => 'TETAP',
+            ],
+            [
+                'id_key' => 'db-2',
+                'nama_karyawan' => 'Beta Active PKWT',
+                'nip' => 'NIP-02',
+                'area' => 'SURABAYA',
+                'jabatan' => 'DRIVER',
+                'awal_pkwt' => $today->copy()->subDays(100)->format('Y-m-d'),
+                'akhir_pkwt' => $today->copy()->addDays(25)->format('Y-m-d'),
+                'status_pkwt' => 'PKWT',
+            ],
+            [
+                'id_key' => 'db-3',
+                'nama_karyawan' => 'Gamma Expired PKWT',
+                'nip' => 'NIP-03',
+                'area' => 'MEDAN',
+                'jabatan' => 'HELPER',
+                'awal_pkwt' => $today->copy()->subYear()->format('Y-m-d'),
+                'akhir_pkwt' => $today->copy()->subDays(7)->format('Y-m-d'),
+                'status_pkwt' => 'PKWT',
+            ],
+        ]);
+
+        $this->withoutMiddleware()
+            ->get('/daftar-karyawan/database')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Karyawan/DaftarKaryawan/Index')
+                ->where('employees.0.sisa_kontrak_kerja', 0)
+                ->where('employees.0.sisa_masa_pkwt', '0 Hari')
+                ->where('employees.1.awal_pkwt', $today->copy()->subDays(100)->format('Y-m-d'))
+                ->where('employees.1.sisa_kontrak_kerja', 25)
+                ->where('employees.1.sisa_masa_pkwt', '25 Hari')
+                ->where('employees.2.sisa_kontrak_kerja', -7)
+                ->where('employees.2.sisa_masa_pkwt', '-7 Hari'));
+    }
 }
