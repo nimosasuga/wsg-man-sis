@@ -288,6 +288,29 @@ class DaftarKaryawanHubTest extends TestCase
         $this->withoutMiddleware()
             ->getJson('/daftar-karyawan/absensi/harian?tanggal=invalid-date')
             ->assertUnprocessable();
+
+        // Regression: AppSheet edit can overwrite tanggal to next day while waktu_masuk stays on actual check-in date.
+        DB::table('operasional_absen')->insert([
+            'id_key' => 'abs-drift',
+            'nama' => 'FELIX AZRIEL SAMUEL TSE',
+            'area' => 'KUPANG',
+            'tanggal' => '2026-12-23',
+            'bulan' => 'L.Desember',
+            'waktu_masuk' => '2026-12-22 08:33:00',
+            'waktu_pulang' => '2026-12-22 17:05:00',
+            'status' => 'MASUK',
+        ]);
+
+        $this->withoutMiddleware()
+            ->getJson('/daftar-karyawan/absensi/harian?tanggal=2026-12-23')
+            ->assertOk()
+            ->assertJsonPath('total', 0);
+
+        $this->withoutMiddleware()
+            ->getJson('/daftar-karyawan/absensi/harian?tanggal=2026-12-22')
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('records.0.id_key', 'abs-drift');
     }
 
     public function test_absensi_excel_export_supports_id_en_and_per_day_filter(): void

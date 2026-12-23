@@ -266,19 +266,20 @@ class DaftarKaryawanController extends Controller
         $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
         $endDate = $today->copy()->subDays($week * 7);
         $startDate = $endDate->copy()->subDays(6);
+        $effectiveDateSql = $this->absensiEffectiveDateSql();
 
         $dailyRows = (clone $query)
-            ->whereBetween('tanggal', [$startDate->toDateString(), $endDate->toDateString()])
+            ->whereRaw("{$effectiveDateSql} BETWEEN ? AND ?", [$startDate->toDateString(), $endDate->toDateString()])
             ->selectRaw("
-                tanggal,
+                {$effectiveDateSql} as tanggal_efektif,
                 COUNT(*) as total,
                 SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) = 'MASUK' THEN 1 ELSE 0 END) as masuk,
                 SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) IN ('BERANGKAT LUAR KOTA', 'PULANG DARI LUAR KOTA') THEN 1 ELSE 0 END) as luar_kota,
                 SUM(CASE WHEN UPPER(TRIM(COALESCE(status, ''))) IN ('IZIN', 'SAKIT') THEN 1 ELSE 0 END) as izin_sakit
             ")
-            ->groupBy('tanggal')
+            ->groupByRaw($effectiveDateSql)
             ->get()
-            ->keyBy(fn ($row) => substr((string) $row->tanggal, 0, 10));
+            ->keyBy(fn ($row) => substr((string) $row->tanggal_efektif, 0, 10));
 
         $dailySummaries = [];
         for ($i = 0; $i < 7; $i++) {
@@ -296,13 +297,13 @@ class DaftarKaryawanController extends Controller
         }
 
         $minDate = DB::table('operasional_absen')
-            ->whereNotNull('tanggal')
-            ->min('tanggal');
+            ->selectRaw("MIN({$effectiveDateSql}) as min_tanggal")
+            ->value('min_tanggal');
         $minDateString = $minDate ? substr((string) $minDate, 0, 10) : null;
 
         $records = $query
             ->select($this->absensiColumns())
-            ->orderByDesc('tanggal')
+            ->orderByRaw("{$effectiveDateSql} DESC")
             ->orderByDesc('waktu_masuk')
             ->paginate(50)
             ->withQueryString();
@@ -372,7 +373,7 @@ class DaftarKaryawanController extends Controller
         $area = trim((string) ($validated['area'] ?? 'all'));
 
         $query = DB::table('operasional_absen')
-            ->where('tanggal', $tanggal);
+            ->whereRaw("{$this->absensiEffectiveDateSql()} = ?", [$tanggal]);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -431,9 +432,10 @@ class DaftarKaryawanController extends Controller
         $query = DB::table('operasional_absen');
         $todayWib = Carbon::today('Asia/Jakarta');
         $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
+        $effectiveDateSql = $this->absensiEffectiveDateSql();
 
         if ($hasSpecificDate) {
-            $query->where('tanggal', $tanggal);
+            $query->whereRaw("{$effectiveDateSql} = ?", [$tanggal]);
             $dateObj = Carbon::createFromFormat('Y-m-d', $tanggal, 'Asia/Jakarta');
             $periodLabel = $dateObj->format('d/m/Y');
             $filenameSlug = $tanggal;
@@ -484,7 +486,7 @@ class DaftarKaryawanController extends Controller
             };
 
             if ($startDate !== null && $endDate !== null) {
-                $query->whereBetween('tanggal', [$startDate, $endDate]);
+                $query->whereRaw("{$effectiveDateSql} BETWEEN ? AND ?", [$startDate, $endDate]);
             }
         }
 
@@ -512,7 +514,7 @@ class DaftarKaryawanController extends Controller
         $rows = $this->enrichAbsensiWithEmployees(
             $query
                 ->select($this->absensiColumns())
-                ->orderByDesc('tanggal')
+                ->orderByRaw("{$effectiveDateSql} DESC")
                 ->orderBy('nama')
                 ->orderByDesc('waktu_masuk')
                 ->get()
@@ -525,6 +527,14 @@ class DaftarKaryawanController extends Controller
             $filenameSlug,
             $filterParts !== [] ? implode(', ', $filterParts) : null,
         );
+    }
+
+    /**
+     * Prefer DATE(waktu_masuk) over tanggal so AppSheet edit-date overwrites never shift a record to the wrong day.
+     */
+    private function absensiEffectiveDateSql(): string
+    {
+        return 'COALESCE(DATE(waktu_masuk), tanggal)';
     }
 
     /**
