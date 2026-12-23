@@ -284,11 +284,14 @@ export default function SubView({ section = "status", employees = [], filters = 
         if (section === "status") {
             return (
                 <>
-                    <th className="px-4 py-3">Divisi & Jabatan</th>
-                    <th className="px-4 py-3">Bergabung & Lama</th>
-                    <th className="px-4 py-3">Awal / Akhir PKWT</th>
+                    <th className="px-4 py-3">Divisi</th>
+                    <th className="px-4 py-3">Jabatan</th>
+                    <th className="px-4 py-3">Tanggal Bergabung</th>
+                    <th className="px-4 py-3">Lama Bergabung</th>
+                    <th className="px-4 py-3">Awal PKWT</th>
+                    <th className="px-4 py-3">Akhir PKWT</th>
                     <th className="px-4 py-3">Sisa Masa PKWT</th>
-                    <th className="px-4 py-3">Status Kontrak</th>
+                    <th className="px-4 py-3">Status Kontrak Pegawai</th>
                 </>
             );
         }
@@ -347,20 +350,26 @@ export default function SubView({ section = "status", employees = [], filters = 
 
             return (
                 <>
-                    <td className="px-4 py-3 text-xs">
-                        <p className="font-semibold text-slate-800">{displayText(emp.jabatan)}</p>
-                        <p className="mt-0.5 text-slate-500">{displayText(emp.divisi)}</p>
+                    <td className="px-4 py-3 text-xs font-semibold text-slate-700">
+                        {displayText(emp.divisi)}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold text-slate-800">
+                        {displayText(emp.jabatan)}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
-                        <p className="font-semibold">{formatShortDate(emp.tanggal_bergabung)}</p>
-                        <p className="mt-0.5 text-slate-500">{displayText(emp.lama_bergabung)}</p>
+                        {formatShortDate(emp.tanggal_bergabung)}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-medium text-slate-700">
+                        {displayText(emp.lama_bergabung)}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
-                        <p>Awal: <span className="font-semibold">{formatShortDate(emp.awal_pkwt)}</span></p>
-                        <p className="mt-0.5">Akhir: <span className="font-semibold">{formatShortDate(emp.akhir_pkwt)}</span></p>
+                        {formatShortDate(emp.awal_pkwt)}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                        {formatShortDate(emp.akhir_pkwt)}
                     </td>
                     <td className={`px-4 py-3 text-xs font-bold ${sisaTone}`}>
-                        {sisa} Hari
+                        {emp.sisa_masa_pkwt || `${sisa} Hari`}
                     </td>
                     <td className="px-4 py-3">
                         <StatusPill value={emp.status_kontrak} />
@@ -470,7 +479,7 @@ export default function SubView({ section = "status", employees = [], filters = 
         );
     };
 
-    const colCount = section === "status" || section === "sim" ? 7 : 6;
+    const colCount = section === "status" ? 10 : section === "sim" ? 7 : 6;
 
     return (
         <AdminLayout>
@@ -681,10 +690,12 @@ export default function SubView({ section = "status", employees = [], filters = 
 
                     <div className="hidden md:block">
                         <div className="table-scroll max-h-[64vh] overflow-auto">
-                            <table className="w-full text-left text-sm">
+                            <table className="w-full whitespace-nowrap text-left text-sm">
                                 <thead className="sticky top-0 z-20 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 shadow-[0_1px_0_rgba(226,232,240,1)]">
                                     <tr>
-                                        <th className="px-4 py-3">Karyawan</th>
+                                        <th className="px-4 py-3">
+                                            {section === "status" ? "Nama Karyawan" : "Karyawan"}
+                                        </th>
                                         {renderSectionColumnsHeader()}
                                         <th className="px-4 py-3 text-right">Detail</th>
                                     </tr>

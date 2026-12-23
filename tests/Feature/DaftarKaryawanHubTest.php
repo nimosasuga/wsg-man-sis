@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -111,7 +112,8 @@ class DaftarKaryawanHubTest extends TestCase
 
     public function test_status_virtual_formula_matches_appsheet(): void
     {
-        $today = now()->startOfDay();
+        $todayWib = now('Asia/Jakarta');
+        $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
         DB::table('hr_manager_db_pegawai')->delete();
         DB::table('hr_manager_db_pegawai')->insert([
             [
@@ -153,15 +155,20 @@ class DaftarKaryawanHubTest extends TestCase
                 ->where('employees.0.nama_karyawan', 'Aktif Pegawai')
                 ->where('employees.0.status_kontrak', 'AKTIF')
                 ->where('employees.0.sisa_hari', 41)
+                ->where('employees.0.sisa_masa_pkwt', '41 Hari')
                 ->where('employees.1.nama_karyawan', 'Expired US Format')
                 ->where('employees.1.status_kontrak', 'EXPIRED')
                 ->where('employees.1.sisa_hari', -10)
+                ->where('employees.1.sisa_masa_pkwt', '-10 Hari')
+                ->where('employees.1.lama_bergabung', '6 Bulan')
                 ->where('employees.2.nama_karyawan', 'Hampir Expired Pegawai')
                 ->where('employees.2.status_kontrak', 'HAMPIR EXPIRED')
                 ->where('employees.2.sisa_hari', 10)
+                ->where('employees.2.sisa_masa_pkwt', '10 Hari')
                 ->where('employees.3.nama_karyawan', 'Tetap Pegawai')
                 ->where('employees.3.status_kontrak', 'TETAP')
                 ->where('employees.3.sisa_hari', 0)
+                ->where('employees.3.sisa_masa_pkwt', '0 Hari')
                 ->where('employees.3.lama_bergabung', '2 Tahun 3 Bulan'));
     }
 
@@ -371,12 +378,18 @@ class DaftarKaryawanHubTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Karyawan/DaftarKaryawan/Index')
+                ->where('employees.0.status_kontrak', 'TETAP')
                 ->where('employees.0.sisa_kontrak_kerja', 0)
                 ->where('employees.0.sisa_masa_pkwt', '0 Hari')
                 ->where('employees.1.awal_pkwt', $today->copy()->subDays(100)->format('Y-m-d'))
+                ->where('employees.1.status_kontrak', 'HAMPIR EXPIRED')
                 ->where('employees.1.sisa_kontrak_kerja', 25)
                 ->where('employees.1.sisa_masa_pkwt', '25 Hari')
+                ->where('employees.2.status_kontrak', 'EXPIRED')
                 ->where('employees.2.sisa_kontrak_kerja', -7)
-                ->where('employees.2.sisa_masa_pkwt', '-7 Hari'));
+                ->where('employees.2.sisa_masa_pkwt', '-7 Hari')
+                ->where('summary.tetap', 1)
+                ->where('summary.hampirExpired', 1)
+                ->where('summary.expired', 1));
     }
 }

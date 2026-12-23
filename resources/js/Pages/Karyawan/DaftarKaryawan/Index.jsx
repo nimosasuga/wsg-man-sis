@@ -77,34 +77,36 @@ export default function Index({ employees = [], filters = {} }) {
     const [sortDir, setSortDir] = useState("asc");
     const [tablePage, setTablePage] = useState(1);
 
+    const getContractStatus = (employee) => normalizeStatus(employee.status_kontrak || employee.status);
+
     const activeEmployees = useMemo(
-        () => employees.filter((employee) => !isInactiveEmployee(employee)),
+        () => employees.filter((employee) => getContractStatus(employee) !== "EXPIRED"),
         [employees],
     );
 
     const inactiveEmployees = useMemo(
-        () => employees.filter((employee) => isInactiveEmployee(employee)),
+        () => employees.filter((employee) => getContractStatus(employee) === "EXPIRED"),
         [employees],
     );
 
-    const statusOptions = useMemo(() => {
-        const list = filters.status || [];
-
-        return tab === "aktif"
-            ? list.filter((option) => !isInactiveEmployee({ status: option }))
-            : list.filter((option) => isInactiveEmployee({ status: option }));
-    }, [filters.status, tab]);
-
-    const employeeMetrics = useMemo(
-        () => ({
-            aktif: activeEmployees.filter((employee) => normalizeStatus(employee.status) === "AKTIF").length,
-            hampirExpired: activeEmployees.filter((employee) => normalizeStatus(employee.status) === "HAMPIR EXPIRED").length,
-            tetap: activeEmployees.filter((employee) => normalizeStatus(employee.status_pkwt) === "TETAP").length,
-            kontrakUlang: activeEmployees.filter((employee) => normalizeStatus(employee.status_pkwt) === "PKWT").length,
-            nonAktif: inactiveEmployees.length,
-        }),
-        [activeEmployees, inactiveEmployees],
+    const statusOptions = useMemo(
+        () => (tab === "aktif" ? ["AKTIF", "HAMPIR EXPIRED", "TETAP"] : ["EXPIRED"]),
+        [tab],
     );
+
+    const employeeMetrics = useMemo(() => {
+        const aktif = activeEmployees.filter((employee) => getContractStatus(employee) === "AKTIF").length;
+        const hampirExpired = activeEmployees.filter((employee) => getContractStatus(employee) === "HAMPIR EXPIRED").length;
+        const tetap = activeEmployees.filter((employee) => getContractStatus(employee) === "TETAP").length;
+
+        return {
+            aktif,
+            hampirExpired,
+            tetap,
+            kontrakPkwt: aktif + hampirExpired,
+            nonAktif: inactiveEmployees.length,
+        };
+    }, [activeEmployees, inactiveEmployees]);
 
     const sourceList = tab === "aktif" ? activeEmployees : inactiveEmployees;
 
@@ -128,13 +130,22 @@ export default function Index({ employees = [], filters = {} }) {
                     .filter(Boolean)
                     .some((value) => String(value).toLowerCase().includes(keyword));
 
+            const contractStatus = getContractStatus(employee);
+            const matchPkwt =
+                statusPkwt === "all" ||
+                (statusPkwt === "TETAP"
+                    ? contractStatus === "TETAP"
+                    : statusPkwt === "PKWT"
+                      ? contractStatus === "AKTIF" || contractStatus === "HAMPIR EXPIRED"
+                      : normalizeStatus(employee.status_pkwt) === normalizeStatus(statusPkwt));
+
             return (
                 matchKeyword &&
                 (divisi === "all" || employee.divisi === divisi) &&
                 (jabatan === "all" || employee.jabatan === jabatan) &&
                 (area === "all" || employee.area === area) &&
-                (status === "all" || normalizeStatus(employee.status) === normalizeStatus(status)) &&
-                (statusPkwt === "all" || normalizeStatus(employee.status_pkwt) === normalizeStatus(statusPkwt))
+                (status === "all" || contractStatus === normalizeStatus(status)) &&
+                matchPkwt
             );
         });
 
@@ -300,7 +311,7 @@ export default function Index({ employees = [], filters = {} }) {
                     <EmployeeMetricCard
                         title="Karyawan Aktif"
                         value={employeeMetrics.aktif}
-                        helper="Berstatus aktif bekerja."
+                        helper="PKWT aktif (sisa kontrak > 30 hari)."
                         icon={UserCheck}
                         tone="bg-emerald-50 text-emerald-600"
                         active={tab === "aktif" && normalizeStatus(status) === "AKTIF"}
@@ -309,7 +320,7 @@ export default function Index({ employees = [], filters = {} }) {
                     <EmployeeMetricCard
                         title="Hampir Expired"
                         value={employeeMetrics.hampirExpired}
-                        helper="Mendekati jatuh tempo kontrak."
+                        helper="PKWT mendekati habis (1–30 hari)."
                         icon={ShieldAlert}
                         tone="bg-amber-50 text-amber-600"
                         active={tab === "aktif" && normalizeStatus(status) === "HAMPIR EXPIRED"}
@@ -318,7 +329,7 @@ export default function Index({ employees = [], filters = {} }) {
                     <EmployeeMetricCard
                         title="Karyawan Tetap"
                         value={employeeMetrics.tetap}
-                        helper="Status kontrak tetap (PKWTT)."
+                        helper="Status tetap / PKWTT (tanpa akhir PKWT)."
                         icon={BadgeCheck}
                         tone="bg-cyan-50 text-cyan-600"
                         active={tab === "aktif" && normalizeStatus(statusPkwt) === "TETAP"}
@@ -326,8 +337,8 @@ export default function Index({ employees = [], filters = {} }) {
                     />
                     <EmployeeMetricCard
                         title="Kontrak (PKWT)"
-                        value={employeeMetrics.kontrakUlang}
-                        helper="Status perjanjian kerja waktu tertentu."
+                        value={employeeMetrics.kontrakPkwt}
+                        helper="Total PKWT berjalan (Aktif + Hampir Expired)."
                         icon={RefreshCw}
                         tone="bg-indigo-50 text-indigo-600"
                         active={tab === "aktif" && normalizeStatus(statusPkwt) === "PKWT"}

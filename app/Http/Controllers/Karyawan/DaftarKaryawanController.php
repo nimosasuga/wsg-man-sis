@@ -660,11 +660,13 @@ class DaftarKaryawanController extends Controller
             ->get();
 
         if ($section === 'status') {
-            $today = Carbon::today();
+            $todayWib = Carbon::today('Asia/Jakarta');
+            $today = Carbon::createFromDate($todayWib->year, $todayWib->month, $todayWib->day)->startOfDay();
             $employees = $employees->map(function ($row) use ($today) {
                 $contract = $this->computeContractMetrics($row, $today);
                 $row->status_kontrak = $contract['status_kontrak'];
                 $row->sisa_hari = $contract['sisa_hari'];
+                $row->sisa_masa_pkwt = $contract['sisa_hari'].' Hari';
                 $row->lama_bergabung = $contract['lama_bergabung'];
 
                 return $row;
@@ -731,9 +733,8 @@ class DaftarKaryawanController extends Controller
             ->orderBy('nama_karyawan')
             ->get()
             ->map(function ($row) use ($today) {
-                // AppSheet formula: IF(ISNOTBLANK([akhir_pkwt]), FLOOR(HOUR([akhir_pkwt]-TODAY())/24), 0)
-                $akhirDate = $this->parseFlexibleDate($row->akhir_pkwt ?? null);
-                $sisaKontrakKerja = $akhirDate ? (int) $today->diffInDays($akhirDate, false) : 0;
+                $contract = $this->computeContractMetrics($row, $today);
+                $sisaKontrakKerja = $contract['sisa_hari'];
 
                 return [
                     'id_key' => $row->id_key,
@@ -749,6 +750,7 @@ class DaftarKaryawanController extends Controller
                     'email' => $row->email,
                     'tanggal_bergabung' => $row->tanggal_bergabung,
                     'status' => $row->status,
+                    'status_kontrak' => $contract['status_kontrak'],
                     'status_pkwt' => $row->status_pkwt,
                     'awal_pkwt' => $row->awal_pkwt,
                     'akhir_pkwt' => $row->akhir_pkwt,
@@ -777,8 +779,10 @@ class DaftarKaryawanController extends Controller
             'employees' => $rows,
             'summary' => [
                 'total' => $rows->count(),
-                'aktif' => $rows->where('status', 'AKTIF')->count(),
-                'expired' => $rows->where('status', 'EXPIRED')->count(),
+                'aktif' => $rows->where('status_kontrak', 'AKTIF')->count(),
+                'hampirExpired' => $rows->where('status_kontrak', 'HAMPIR EXPIRED')->count(),
+                'tetap' => $rows->where('status_kontrak', 'TETAP')->count(),
+                'expired' => $rows->where('status_kontrak', 'EXPIRED')->count(),
                 'driver' => $rows->where('jabatan', 'DRIVER')->count(),
                 'helper' => $rows->where('jabatan', 'HELPER')->count(),
                 'kontakTerisi' => $filled('no_ponsel'),
@@ -1056,16 +1060,17 @@ class DaftarKaryawanController extends Controller
 
         $lamaBergabung = null;
         $joinDate = $this->parseFlexibleDate($row->tanggal_bergabung ?? null);
-        if ($joinDate && $joinDate->lte($today)) {
-            $diff = $joinDate->diff($today);
-            $parts = [];
-            if ($diff->y > 0) {
-                $parts[] = "{$diff->y} Tahun";
+        if ($joinDate) {
+            // AppSheet formula: totalMonths = 12 * (YEAR(TODAY()) - YEAR([tanggal_bergabung])) + MONTH(TODAY()) - MONTH([tanggal_bergabung])
+            $totalMonths = (12 * ($today->year - $joinDate->year)) + ($today->month - $joinDate->month);
+            $years = (int) floor($totalMonths / 12);
+            $months = $totalMonths % 12;
+
+            if ($years === 0) {
+                $lamaBergabung = "{$months} Bulan";
+            } else {
+                $lamaBergabung = "{$years} Tahun".($months > 0 ? " {$months} Bulan" : '');
             }
-            if ($diff->m > 0) {
-                $parts[] = "{$diff->m} Bulan";
-            }
-            $lamaBergabung = $parts !== [] ? implode(' ', $parts) : '< 1 Bulan';
         }
 
         return [
